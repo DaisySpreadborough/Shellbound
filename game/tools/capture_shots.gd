@@ -13,6 +13,7 @@ const VIEWS := [
 	["tower_view", Vector3(6.0, 3.0, 200.0), Vector3(0.0, 40.0, 1600.0)],
 	["back_to_sun", Vector3(4.0, 2.5, 120.0), Vector3(-200.0, 20.0, -300.0)],
 	["terrain", Vector3(170.0, 6.0, -60.0), Vector3(230.0, 2.0, -160.0)],
+	["look_up", Vector3(12.0, 2.0, -15.0), Vector3(-1500.0, 3800.0, 4300.0)],
 ]
 
 

@@ -3,9 +3,13 @@ extends Node3D
 ## the horizon, glowing roadside bollards and patches of ground mist. Nothing here
 ## has collision or affects driving. Built in code so it stays easy to tweak.
 
-## The tower's base, far beyond the playable ground.
+## The tower's base, far beyond the playable ground. The 3D model stops at
+## tower_model_height_m; the sky shader draws the rest of the trunk up to the roof.
 @export var tower_position := Vector3(-1500.0, 0.0, 4300.0)
-@export var tower_height_m := 950.0
+@export var tower_radius_m := 220.0
+@export var tower_model_height_m := 1500.0
+## How high the shell's roof is, where the tower joins it.
+@export var roof_height_m := 6000.0
 ## Hills ring the playable area between these radii.
 @export var hills_inner_m := 1900.0
 @export var hills_outer_m := 3300.0
@@ -19,28 +23,32 @@ extends Node3D
 const DARK_METAL := Color("2b2330")
 const TOWER_METAL := Color("3a3046")
 const TOWER_LIGHT := Color("bfe8ff")
-const BEACON := Color("ffb35c")
 
 var _bollard_lights: Array[OmniLight3D] = []
-var _beacon_mat: StandardMaterial3D
-var _time := 0.0
 
 
 func _ready() -> void:
 	_build_hills()
 	_build_tower()
+	_sync_sky()
 	_build_bollards()
 	_build_mist()
 	VisualQuality.changed.connect(_on_quality_changed)
 	_on_quality_changed(VisualQuality.current())
 
 
-func _process(delta: float) -> void:
-	_time += delta
-	# Slow double blink on the tower's tip.
-	var t := fmod(_time, 2.4)
-	var on := t < 0.12 or (t > 0.3 and t < 0.42)
-	_beacon_mat.emission_energy_multiplier = 40.0 if on else 3.0
+## Tell the sky shader where the tower and roof are, so the trunk it draws above
+## the model lines up with it.
+func _sync_sky() -> void:
+	var env_node := get_parent().get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if env_node == null or env_node.environment.sky == null:
+		return
+	var mat := env_node.environment.sky.sky_material as ShaderMaterial
+	if mat == null:
+		return
+	mat.set_shader_parameter(&"tower_position", tower_position)
+	mat.set_shader_parameter(&"tower_radius", tower_radius_m)
+	mat.set_shader_parameter(&"roof_height", roof_height_m)
 
 
 func _on_quality_changed(preset: QualityPreset) -> void:
@@ -96,8 +104,9 @@ func _build_hills() -> void:
 	add_child(mesh)
 
 
-## The tower: a domed base, a central spire and a crown of smaller spires, with light
-## strips and a blinking beacon. Placeholder for the V3 hero model; the silhouette is the point.
+## The base of the tower: a domed foundation, the start of its trunk with lit seams and
+## window rings, and a crown of thinner spires. The trunk carries on in the sky shader
+## up to the roof, so the model is only the part close enough to need real geometry.
 func _build_tower() -> void:
 	var tower := Node3D.new()
 	tower.name = "Tower"
@@ -111,69 +120,65 @@ func _build_tower() -> void:
 	lights.albedo_color = TOWER_LIGHT
 	lights.emission_enabled = true
 	lights.emission = TOWER_LIGHT
-	lights.emission_energy_multiplier = 6.0
-	_beacon_mat = StandardMaterial3D.new()
-	_beacon_mat.albedo_color = BEACON
-	_beacon_mat.emission_enabled = true
-	_beacon_mat.emission = BEACON
-	var k := tower_height_m / 950.0
+	lights.emission_energy_multiplier = 3.0
+	var r := tower_radius_m
+	var h := tower_model_height_m
 
-	# Domed base and its ring platform.
+	# Domed foundation and its ring platform.
 	var dome := SphereMesh.new()
-	dome.radius = 520.0 * k
-	dome.height = 300.0 * k
-	_part(tower, dome, Vector3(0, 0, 0), metal)
+	dome.radius = r * 3.2
+	dome.height = r * 1.6
+	_part(tower, dome, Vector3.ZERO, metal)
 	var ring := CylinderMesh.new()
-	ring.top_radius = 420.0 * k
-	ring.bottom_radius = 440.0 * k
-	ring.height = 16.0 * k
-	_part(tower, ring, Vector3(0, 110.0 * k, 0), metal)
+	ring.top_radius = r * 2.6
+	ring.bottom_radius = r * 2.7
+	ring.height = 20.0
+	_part(tower, ring, Vector3(0, r * 0.55, 0), metal)
 	var ring_lights := CylinderMesh.new()
-	ring_lights.top_radius = 441.0 * k
-	ring_lights.bottom_radius = 441.0 * k
-	ring_lights.height = 2.5 * k
-	_part(tower, ring_lights, Vector3(0, 110.0 * k, 0), lights)
+	ring_lights.top_radius = r * 2.71
+	ring_lights.bottom_radius = r * 2.71
+	ring_lights.height = 3.0
+	_part(tower, ring_lights, Vector3(0, r * 0.55, 0), lights)
 
-	# Central spire: tapering stages.
-	var y := 100.0 * k
-	for stage in [[70.0, 260.0], [48.0, 230.0], [30.0, 200.0], [16.0, 160.0]]:
-		var c := CylinderMesh.new()
-		c.bottom_radius = stage[0] * k
-		c.top_radius = stage[0] * 0.8 * k
-		c.height = stage[1] * k
-		c.radial_segments = 8
-		_part(tower, c, Vector3(0, y + c.height / 2.0, 0), metal)
-		# Vertical light strips on four faces.
-		var strip := BoxMesh.new()
-		strip.size = Vector3(2.2 * k, c.height * 0.8, 2.2 * k)
-		for i in 4:
-			var a := TAU * i / 4.0 + PI / 8.0
-			var r: float = stage[0] * 0.9 * k
-			_part(tower, strip, Vector3(sin(a) * r, y + c.height / 2.0, cos(a) * r), lights)
-		y += c.height
-	var tip := CylinderMesh.new()
-	tip.top_radius = 0.0
-	tip.bottom_radius = 10.0 * k
-	tip.height = 120.0 * k
-	_part(tower, tip, Vector3(0, y + tip.height / 2.0, 0), metal)
-	var beacon := SphereMesh.new()
-	beacon.radius = 9.0 * k
-	beacon.height = 18.0 * k
-	_part(tower, beacon, Vector3(0, y + tip.height * 0.35, 0), _beacon_mat)
+	# The trunk, open at the top where the sky takes over.
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = r
+	trunk.bottom_radius = r * 1.25
+	trunk.height = h
+	trunk.radial_segments = 24
+	trunk.cap_top = false
+	_part(tower, trunk, Vector3(0, h / 2.0, 0), metal)
+	# Lit seams up the trunk and rings of windows.
+	var seam := BoxMesh.new()
+	seam.size = Vector3(4.0, h, 4.0)
+	for i in 12:
+		var a := TAU * i / 12.0
+		_part(tower, seam, Vector3(sin(a) * r * 1.12, h / 2.0, cos(a) * r * 1.12), lights)
+	var y := 180.0
+	while y < h:
+		var band := CylinderMesh.new()
+		var br := lerpf(r * 1.25, r, y / h) + 1.5
+		band.top_radius = br
+		band.bottom_radius = br
+		band.height = 3.0
+		band.cap_top = false
+		band.cap_bottom = false
+		_part(tower, band, Vector3(0, y, 0), lights)
+		y *= 1.45
 
-	# A crown of thinner spires around the base.
+	# A crown of thinner spires around the foundation.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
-	for i in 9:
-		var a := TAU * i / 9.0 + rng.randf_range(-0.2, 0.2)
-		var r := rng.randf_range(130.0, 260.0) * k
-		var h := rng.randf_range(180.0, 420.0) * k
+	for i in 11:
+		var a := TAU * i / 11.0 + rng.randf_range(-0.2, 0.2)
+		var d := rng.randf_range(1.8, 3.0) * r
+		var sh := rng.randf_range(0.25, 0.6) * h
 		var s := CylinderMesh.new()
-		s.bottom_radius = rng.randf_range(10.0, 18.0) * k
+		s.bottom_radius = rng.randf_range(14.0, 26.0)
 		s.top_radius = 1.0
-		s.height = h
+		s.height = sh
 		s.radial_segments = 6
-		_part(tower, s, Vector3(sin(a) * r, 100.0 * k + h / 2.0, cos(a) * r), metal)
+		_part(tower, s, Vector3(sin(a) * d, r * 0.4 + sh / 2.0, cos(a) * d), metal)
 
 
 func _part(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material) -> void:
