@@ -37,6 +37,7 @@ public:
 	bool is_available() const;
 	godot::String get_last_error() const;
 	godot::PackedStringArray get_hidden_from_godot() const;
+	godot::PackedStringArray get_seen_devices() const;
 
 	void poll();
 	godot::PackedInt32Array get_wheel_ids() const;

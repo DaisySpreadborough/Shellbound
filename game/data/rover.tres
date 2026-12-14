@@ -5,15 +5,21 @@
 [resource]
 script = ExtResource("1_rover")
 mass_kg = 1800.0
+center_of_mass_height = 0.25
 engine_force = 5400.0
+crawl_force = 6000.0
+crawl_speed_mps = 5.0
+all_wheel_drive = true
 reverse_force = 2200.0
 top_speed_mps = 26.0
 brake_force = 40.0
 handbrake_force = 80.0
 coast_brake = 1.5
 max_steer_rad = 0.5
-steer_at_top_speed = 0.35
-steer_speed = 3.0
+steer_at_top_speed = 0.2
+steer_speed = 2.5
+steer_speed_at_top_speed = 0.4
+stick_curve = 1.8
 wheel_friction_slip = 2.6
 suspension_stiffness = 45.0
 suspension_travel = 0.25

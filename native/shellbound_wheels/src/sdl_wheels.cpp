@@ -180,6 +180,25 @@ PackedStringArray SdlWheels::get_hidden_from_godot() const {
 	return result;
 }
 
+// Every controller our SDL can see, wheel or not: for diagnosing "no force feedback".
+PackedStringArray SdlWheels::get_seen_devices() const {
+	PackedStringArray result;
+	if (!sdl_ready) {
+		return result;
+	}
+	int count = 0;
+	SDL_JoystickID *ids = SDL_GetJoysticks(&count);
+	for (int i = 0; i < count; i++) {
+		const char *name = SDL_GetJoystickNameForID(ids[i]);
+		char entry[64];
+		std::snprintf(entry, sizeof(entry), "%04x:%04x %s ", SDL_GetJoystickVendorForID(ids[i]),
+				SDL_GetJoystickProductForID(ids[i]), is_wheel(ids[i]) ? "wheel" : "other");
+		result.push_back(String::utf8(entry) + String::utf8(name ? name : "?"));
+	}
+	SDL_free(ids);
+	return result;
+}
+
 void SdlWheels::set_error(const char *p_where) {
 	last_error = String(p_where) + ": " + SDL_GetError();
 }
@@ -510,6 +529,7 @@ void SdlWheels::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_available"), &SdlWheels::is_available);
 	ClassDB::bind_method(D_METHOD("get_last_error"), &SdlWheels::get_last_error);
 	ClassDB::bind_method(D_METHOD("get_hidden_from_godot"), &SdlWheels::get_hidden_from_godot);
+	ClassDB::bind_method(D_METHOD("get_seen_devices"), &SdlWheels::get_seen_devices);
 	ClassDB::bind_method(D_METHOD("poll"), &SdlWheels::poll);
 	ClassDB::bind_method(D_METHOD("get_wheel_ids"), &SdlWheels::get_wheel_ids);
 	ClassDB::bind_method(D_METHOD("get_wheel_info", "id"), &SdlWheels::get_wheel_info);
