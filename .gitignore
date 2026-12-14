@@ -1,0 +1,24 @@
+# Godot 4 editor and import cache (regenerated on open)
+.godot/
+game/.godot/
+
+# Exports and builds
+/build/
+/exports/
+*.pck
+*.exe
+export_credentials.cfg
+
+# Godot C# (in case scripts move to C# later)
+.mono/
+data_*/
+mono_crash.*.json
+*.csproj.user
+
+# OS and editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+.vscode/
+.idea/
