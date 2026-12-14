@@ -8,6 +8,7 @@ One folder per system from the development plan. Phase 1 has:
 | `camera/` | 2. Cabin camera and controls | `CabinCamera`: first-person look with mouse or right stick |
 | `fuel/` | 3. Fuel and range | `FuelTank` (burn, refuel, spend, range estimate), `FuelTuning` resource |
 | `hud/` | 4. HUD and game flow | `Hud` (fuel gauge, range, speed, game over), `GameFlow` (run end, restart) |
+| `wheel/` | 2. Cabin camera and controls | Racing wheels: `WheelManager` autoload, `WheelProfile`, `WheelForceFeedback`, `WheelSetup` (F1) |
 
 Rules of thumb:
 

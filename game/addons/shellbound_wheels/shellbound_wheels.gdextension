@@ -1,0 +1,12 @@
+[configuration]
+
+entry_symbol = "shellbound_wheels_init"
+compatibility_minimum = "4.5"
+reloadable = false
+
+[libraries]
+
+; Only debug builds are shipped for now: they cover the editor and debug exports.
+; A release export runs without force feedback (wheel input still works). See native/README.md.
+windows.debug.x86_64 = "res://addons/shellbound_wheels/bin/libshellbound_wheels.windows.template_debug.x86_64.dll"
+linux.debug.x86_64 = "res://addons/shellbound_wheels/bin/libshellbound_wheels.linux.template_debug.x86_64.so"

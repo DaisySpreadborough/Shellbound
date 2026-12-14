@@ -1,10 +1,12 @@
-[gd_scene load_steps=19 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://systems/vehicle/rover.gd" id="1_rover"]
 [ext_resource type="Resource" path="res://data/rover.tres" id="2_tuning"]
 [ext_resource type="Script" path="res://systems/fuel/fuel_tank.gd" id="3_fuel"]
 [ext_resource type="Resource" path="res://data/fuel.tres" id="4_fuel_tuning"]
 [ext_resource type="Script" path="res://systems/camera/cabin_camera.gd" id="5_camera"]
+[ext_resource type="Script" path="res://systems/wheel/wheel_force_feedback.gd" id="6_ffb"]
+[ext_resource type="Resource" path="res://data/force_feedback.tres" id="7_ffb_tuning"]
 
 [sub_resource type="BoxShape3D" id="Shape_hull"]
 size = Vector3(2.2, 1.5, 4.6)
@@ -99,6 +101,10 @@ script = ExtResource("5_camera")
 [node name="FuelTank" type="Node" parent="."]
 script = ExtResource("3_fuel")
 tuning = ExtResource("4_fuel_tuning")
+
+[node name="WheelForceFeedback" type="Node" parent="."]
+script = ExtResource("6_ffb")
+tuning = ExtResource("7_ffb_tuning")
 
 [node name="WheelFrontLeft" type="VehicleWheel3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 0.45, 1.5)

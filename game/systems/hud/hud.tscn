@@ -74,6 +74,16 @@ theme_override_font_sizes/font_size = 32
 text = "0 km/h"
 horizontal_alignment = 2
 
+[node name="WheelStatus" type="Label" parent="."]
+unique_name_in_owner = true
+visible = false
+offset_left = 24.0
+offset_top = 20.0
+offset_right = 824.0
+offset_bottom = 46.0
+theme_override_colors/font_color = Color(0.957, 0.635, 0.349, 1)
+text = "Wheel"
+
 [node name="GameOver" type="PanelContainer" parent="."]
 unique_name_in_owner = true
 visible = false

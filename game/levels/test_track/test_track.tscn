@@ -1,10 +1,11 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://levels/test_track/test_track.gd" id="1_track"]
 [ext_resource type="Shader" path="res://levels/test_track/ground_grid.gdshader" id="2_grid"]
 [ext_resource type="PackedScene" path="res://systems/vehicle/rover.tscn" id="3_rover"]
 [ext_resource type="PackedScene" path="res://systems/hud/hud.tscn" id="4_hud"]
 [ext_resource type="Script" path="res://systems/hud/game_flow.gd" id="5_flow"]
+[ext_resource type="Script" path="res://systems/wheel/wheel_setup.gd" id="6_wheel_setup"]
 
 [sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
 sky_top_color = Color(0.16, 0.11, 0.25, 1)
@@ -68,3 +69,6 @@ rover = NodePath("../Rover")
 script = ExtResource("5_flow")
 rover = NodePath("../Rover")
 hud = NodePath("../Hud")
+
+[node name="WheelSetup" type="CanvasLayer" parent="."]
+script = ExtResource("6_wheel_setup")

@@ -7,6 +7,7 @@ that can call you home.
 - Design document: [`docs/shellbound-gdd.md`](docs/shellbound-gdd.md) (original: `docs/shellbound-gdd.docx`)
 - Development plan: [Shellbound development plan](https://claude.ai/artifact/YA1wzVTCJZJj5KxhLHJ9gq)
 - Playtest notes: [`docs/playtest-notes.md`](docs/playtest-notes.md)
+- Racing wheels and force feedback: [`docs/racing-wheels.md`](docs/racing-wheels.md)
 
 ## Running it
 
@@ -28,14 +29,21 @@ off to the right for cornering, and a rough patch and a ramp off to the left.
 | Look around | Click to capture the mouse, then move it; Esc frees it | Right stick |
 | Recentre view | C | Right stick click |
 | Restart | R | Start |
+| Wheel setup | F1 | |
+
+Racing wheels (a Logitech G27 or any other) work too, with force feedback. Plug the wheel in
+before starting the game, then press F1 once to set it up. See
+[`docs/racing-wheels.md`](docs/racing-wheels.md).
 
 ## Repo layout
 
 | Folder | Holds |
 |---|---|
 | `game/` | Godot project (open `game/project.godot`) |
-| `game/systems/` | One folder per game system: `vehicle`, `camera`, `fuel`, `hud` |
-| `game/data/` | Tunable numbers: `rover.tres` (handling), `fuel.tres` (fuel) |
+| `game/systems/` | One folder per game system: `vehicle`, `camera`, `fuel`, `hud`, `wheel` |
+| `game/data/` | Tunable numbers: `rover.tres` (handling), `fuel.tres` (fuel), `force_feedback.tres`, wheel profiles in `wheels/` |
+| `game/addons/shellbound_wheels/` | Force feedback plugin (prebuilt for Windows and Linux) |
+| `native/` | Source and build script for that plugin |
 | `game/levels/` | Playable scenes; `test_track` is the Phase 1 track |
 | `game/tests/` | Headless checks |
 | `art/` | Source art and concept images |
@@ -50,3 +58,10 @@ godot --headless --path game --script res://tests/smoke_test.gd
 This drives the rover with scripted input and checks that it moves, steers, brakes, burns
 fuel, estimates range, and ends the run when the tank is empty. It prints
 `SMOKE TEST PASSED` and exits 0 on success.
+
+```
+godot --headless --path game --script res://tests/wheel_test.gd
+```
+
+This drives the rover from a virtual racing wheel and checks the profile maths, force
+feedback output, gamepad binding isolation and the F1 setup screen.

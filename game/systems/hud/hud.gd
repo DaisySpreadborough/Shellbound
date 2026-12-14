@@ -10,6 +10,7 @@ extends CanvasLayer
 @onready var _speed: Label = %Speed
 @onready var _game_over: Control = %GameOver
 @onready var _game_over_detail: Label = %GameOverDetail
+@onready var _wheel: Label = %WheelStatus
 
 var _fuel: FuelTank
 var _blink_time := 0.0
@@ -19,6 +20,10 @@ func _ready() -> void:
 	_game_over.hide()
 	if rover:
 		bind(rover)
+	var wheels := get_node_or_null(^"/root/WheelManager")
+	if wheels:
+		wheels.wheel_changed.connect(_on_wheel_changed)
+	_on_wheel_changed()
 
 
 func bind(target: Rover) -> void:
@@ -50,3 +55,18 @@ func _process(delta: float) -> void:
 func _on_fuel_changed(litres: float, capacity: float) -> void:
 	_gauge.fraction = litres / capacity if capacity > 0.0 else 0.0
 	_litres.text = "%.1f / %d L" % [litres, roundi(capacity)]
+
+
+func _on_wheel_changed() -> void:
+	var wheels := get_node_or_null(^"/root/WheelManager")
+	if wheels == null or not wheels.has_wheel():
+		_wheel.hide()
+		return
+	_wheel.show()
+	var ffb := "force feedback on" if wheels.has_force_feedback() else "no force feedback"
+	if wheels.profile.calibrated:
+		_wheel.text = "%s · %s · F1 wheel setup" % [wheels.device_name, ffb]
+		_wheel.modulate = Color(1, 1, 1, 0.6)
+	else:
+		_wheel.text = "%s found · %s · press F1 to set it up" % [wheels.device_name, ffb]
+		_wheel.modulate = Color.WHITE

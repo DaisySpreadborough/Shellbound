@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="ForceFeedbackTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/wheel/force_feedback_tuning.gd" id="1_ffb"]
+
+[resource]
+script = ExtResource("1_ffb")
+align_gain = 0.9
+align_peak_slip_deg = 6.0
+centering_gain = 0.25
+full_force_speed = 10.0
+parked_spring = 0.15
+damper = 0.12
+engine_off_damper = 0.45
+rumble_gain = 0.35
+rumble_period_ms = 35
+impact_threshold = 30.0
+impact_gain = 0.6
