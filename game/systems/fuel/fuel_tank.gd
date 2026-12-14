@@ -1,6 +1,7 @@
 class_name FuelTank
 extends Node
-## Burns fuel from the parent Rover's throttle and speed, and estimates range.
+## Burns fuel from the parent Rover's throttle and speed, scaled by the ground under it
+## and the cargo it carries, and estimates range from recent economy.
 ## Fuel numbers live in a FuelTuning resource (game/data/fuel.tres).
 
 signal changed(litres: float, capacity: float)
@@ -73,14 +74,19 @@ func spend(amount_l: float) -> float:
 	return spent
 
 
+## How much harder than on the tuned ground the engine works right now: surface times load.
+func driving_burn_factor() -> float:
+	var load_factor := 1.0 + tuning.load_burn_per_tonne * _rover.cargo_kg / 1000.0
+	return _rover.surface_fuel_factor * load_factor
+
+
 func _physics_process(delta: float) -> void:
 	if litres <= 0.0 or not _rover.engine_running:
 		burn_lps = 0.0
 		return
 	var speed := absf(_rover.forward_speed)
-	burn_lps = tuning.idle_burn_lps \
-		+ tuning.throttle_burn_lps * _rover.throttle \
-		+ tuning.speed_burn_lps * speed
+	burn_lps = tuning.idle_burn_lps + driving_burn_factor() * (
+		tuning.throttle_burn_lps * _rover.throttle + tuning.speed_burn_lps * speed)
 	var used := minf(burn_lps * delta, litres)
 	_update_economy(speed * delta, used)
 	_consume(used)

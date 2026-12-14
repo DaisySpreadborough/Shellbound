@@ -103,6 +103,7 @@ func _build_ground() -> void:
 	shape.map_data = _heights
 	var body := StaticBody3D.new()
 	body.name = "Terrain"
+	body.set_meta(&"surface", load("res://data/surfaces/rough.tres"))
 	body.position.y = 0.02  # just above the flat ground, so the two never z-fight
 	var col := CollisionShape3D.new()
 	col.shape = shape

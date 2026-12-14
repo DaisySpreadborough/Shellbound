@@ -1,7 +1,8 @@
 class_name CabinCamera
 extends Camera3D
 ## First-person driver's view. Look around with the mouse or right stick;
-## the view drifts back to the road when the stick is released.
+## the view drifts back to the road when the stick is released. Q and E glance
+## out of the side windows while held, for keyboard drivers.
 
 @export_range(0.01, 1.0, 0.01) var mouse_sensitivity := 0.15  ## degrees per pixel
 @export_range(10.0, 360.0, 1.0) var stick_speed_deg := 140.0
@@ -13,7 +14,13 @@ extends Camera3D
 ## Seconds of no stick input before recentering starts.
 @export_range(0.0, 5.0, 0.1) var recenter_delay := 1.0
 
+## How far a held glance key (Q/E) turns the head.
+@export_range(0.0, 150.0, 1.0) var glance_deg := 75.0
+## How quickly the head turns into and out of a glance (per second).
+@export_range(1.0, 40.0, 0.5) var glance_rate := 10.0
+
 var _yaw := 0.0
+var _glance := 0.0
 var _pitch := 0.0
 var _idle := 0.0
 var _rest_basis: Basis
@@ -52,8 +59,11 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed(&"look_reset"):
 		_yaw = 0.0
 		_pitch = 0.0
+	var glance_target := Input.get_axis(&"glance_right", &"glance_left") * glance_deg
+	_glance = lerpf(_glance, glance_target, 1.0 - exp(-glance_rate * delta))
+	var yaw := clampf(_yaw + _glance, -max_yaw_deg, max_yaw_deg)
 	transform.basis = _rest_basis \
-		* Basis(Vector3.UP, deg_to_rad(_yaw)) \
+		* Basis(Vector3.UP, deg_to_rad(yaw)) \
 		* Basis(Vector3.RIGHT, deg_to_rad(_pitch))
 
 
