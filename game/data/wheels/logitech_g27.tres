@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="WheelProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/wheel/wheel_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+device_key = "046d:c29b"
+device_name = "Logitech G27"
+calibrated = false
+steer_axis = 0
+steer_left = -1.0
+steer_right = 1.0
+steer_lock_deg = 900.0
+wheel_range_deg = 900.0
+steer_deadzone = 0.0
+throttle_axis = 1
+throttle_rest = 1.0
+throttle_full = -1.0
+brake_axis = 2
+brake_rest = 1.0
+brake_full = -1.0
+pedal_deadzone = 0.04
+handbrake_button = -1
+look_reset_button = -1
+restart_button = -1
+ffb_strength = 0.7
+ffb_invert = false

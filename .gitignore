@@ -22,3 +22,13 @@ desktop.ini
 *.tmp
 .vscode/
 .idea/
+
+# Native extension build products (sources in native/, binaries in game/addons/*/bin/)
+native/.deps/
+*.o
+*.os
+*.obj
+.sconsign*.dblite
+game/addons/*/bin/*.a
+game/addons/*/bin/*.lib
+game/addons/*/bin/*.exp

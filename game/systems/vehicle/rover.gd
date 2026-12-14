@@ -60,9 +60,13 @@ func _physics_process(delta: float) -> void:
 	forward_speed = linear_velocity.dot(global_basis.z)
 	var speed_fraction := clampf(absf(forward_speed) / tuning.top_speed_mps, 0.0, 1.0)
 
-	# Steering: less lock at speed, eased toward the input.
-	var lock := tuning.max_steer_rad * lerpf(1.0, tuning.steer_at_top_speed, speed_fraction)
-	_steer = move_toward(_steer, steer_input * lock, tuning.steer_speed * delta)
+	if input.get("direct_steer", false):
+		# A racing wheel sets the angle itself, one to one.
+		_steer = steer_input * tuning.max_steer_rad
+	else:
+		# Keys and sticks: less lock at speed, eased toward the input.
+		var lock := tuning.max_steer_rad * lerpf(1.0, tuning.steer_at_top_speed, speed_fraction)
+		_steer = move_toward(_steer, steer_input * lock, tuning.steer_speed * delta)
 	steering = _steer
 
 	# Throttle and brakes. "Reverse" brakes while rolling forward, then reverses.
@@ -97,12 +101,27 @@ func _physics_process(delta: float) -> void:
 		wheel.brake = b
 
 
+## Steering as a fraction of full lock, -1 (right) to 1 (left). Force feedback reads this.
+func steer_fraction() -> float:
+	return _steer / tuning.max_steer_rad if tuning.max_steer_rad > 0.0 else 0.0
+
+
 func _read_input() -> Dictionary:
 	if input_override.is_valid():
 		return input_override.call()
-	return {
+	var input := {
 		accelerate = Input.get_action_strength(&"accelerate"),
 		reverse = Input.get_action_strength(&"brake_reverse"),
 		steer = Input.get_axis(&"steer_right", &"steer_left"),
 		handbrake = Input.is_action_pressed(&"handbrake"),
 	}
+	var wheels := get_node_or_null(^"/root/WheelManager")
+	if wheels and wheels.has_wheel():
+		var w: Dictionary = wheels.read_controls()
+		input.accelerate = maxf(input.accelerate, w.accelerate)
+		input.reverse = maxf(input.reverse, w.reverse)
+		input.handbrake = input.handbrake or w.handbrake
+		if is_zero_approx(input.steer):  # keys still steer if pressed
+			input.steer = w.steer
+			input.direct_steer = true
+	return input
