@@ -12,3 +12,4 @@ speed_burn_lps = 0.0015
 nominal_m_per_l = 250.0
 estimate_smoothing = 0.05
 low_fraction = 0.2
+load_burn_per_tonne = 0.25

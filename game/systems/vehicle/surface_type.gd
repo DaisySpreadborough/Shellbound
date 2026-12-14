@@ -1,0 +1,23 @@
+class_name SurfaceType
+extends Resource
+## What the ground is made of, and how that changes driving. Edit the values in
+## game/data/surfaces/*.tres. Tag a StaticBody3D with one by setting its "surface"
+## metadata to the resource; untagged ground uses RoverTuning.default_surface.
+##
+## Every number is relative to the handling Rover was tuned on (the flat test ground,
+## "dirt"), so 1.0 grip and 1.0 fuel_factor mean "as tuned".
+
+@export var display_name := "Dirt"
+## Multiplies the tires' grip (wheel_friction_slip). Ice is far below 1.
+@export_range(0.05, 2.0, 0.01) var grip := 1.0
+## Extra drag from soft or broken ground, as a fraction of the rover's weight.
+@export_range(0.0, 0.3, 0.001) var rolling_resistance := 0.0
+## Multiplies the fuel burned by throttle and speed (not idle) on this surface.
+@export_range(0.1, 4.0, 0.01) var fuel_factor := 1.0
+## Extra road rumble sent to a force feedback wheel at speed, 0..1.
+@export_range(0.0, 1.0, 0.01) var rumble := 0.0
+## Show a cabin prompt the first time the rover drives onto this surface in a while.
+@export var warn_on_enter := false
+@export_multiline var warning := ""
+## Colour of the traction lamp in the cabin.
+@export var lamp_color := Color("b98cff")

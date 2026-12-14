@@ -1,6 +1,7 @@
 extends Node3D
 ## Flat test track for tuning handling and fuel (Phase 1).
 ## Builds its markers in code so layout tweaks stay a one-line change.
+## A road runs up the straight to the beacon, with an ice sheet partway along it.
 
 ## Distance posts every this many metres along the straight.
 @export var post_spacing_m := 100.0
@@ -8,6 +9,17 @@ extends Node3D
 ## Radius of the cone ring used for steady-state cornering.
 @export var ring_radius_m := 150.0
 @export var ring_cone_count := 48
+
+## Where the ice sheet on the road starts and how long it is.
+@export var ice_start_m := 700.0
+@export var ice_length_m := 90.0
+@export var road_width_m := 7.0
+## The road runs from just behind the spawn to here.
+@export var road_end_m := 1600.0
+
+const ROAD := preload("res://data/surfaces/road.tres")
+const ICE := preload("res://data/surfaces/ice.tres")
+const ROUGH := preload("res://data/surfaces/rough.tres")
 
 var _post_mat := StandardMaterial3D.new()
 var _cone_mat := StandardMaterial3D.new()
@@ -23,10 +35,50 @@ func _ready() -> void:
 	var markers := Node3D.new()
 	markers.name = "Markers"
 	add_child(markers)
+	_build_road(markers)
 	_build_straight(markers)
 	_build_ring(markers)
 	_build_rough_patch(markers)
 	_build_ramp(markers)
+
+
+## Tarmac up the straight, split by a sheet of ice. Each piece is tagged with its surface.
+func _build_road(parent: Node3D) -> void:
+	var road_mat := StandardMaterial3D.new()
+	road_mat.albedo_color = Color("2a2430")
+	road_mat.roughness = 0.85
+	var ice_mat := StandardMaterial3D.new()
+	ice_mat.albedo_color = Color("cfe9f5")
+	ice_mat.roughness = 0.08
+	ice_mat.metallic_specular = 1.0
+	var line_mat := StandardMaterial3D.new()
+	line_mat.albedo_color = Color("f4a259")
+	var start := -30.0
+	var ice_end := ice_start_m + ice_length_m
+	parent.add_child(_surface_strip(start, ice_start_m, 0.04, road_mat, ROAD))
+	parent.add_child(_surface_strip(ice_start_m, ice_end, 0.05, ice_mat, ICE))
+	parent.add_child(_surface_strip(ice_end, road_end_m, 0.04, road_mat, ROAD))
+	# Centre dashes, visual only.
+	var dash := BoxMesh.new()
+	dash.size = Vector3(0.15, 0.01, 3.0)
+	dash.material = line_mat
+	var z := start + 5.0
+	while z < road_end_m:
+		if z < ice_start_m - 2.0 or z > ice_end + 2.0:
+			var m := MeshInstance3D.new()
+			m.mesh = dash
+			m.position = Vector3(0.0, 0.045, z)
+			parent.add_child(m)
+		z += 10.0
+
+
+## A thin slab along the straight from z0 to z1 whose top sits at top_y, tagged with a surface.
+func _surface_strip(z0: float, z1: float, top_y: float, mat: Material, surface: SurfaceType) -> StaticBody3D:
+	var size := Vector3(road_width_m, 0.2, z1 - z0)
+	var body := _static_box(size, Vector3(0.0, top_y - 0.1, (z0 + z1) / 2.0), 0.0, mat)
+	body.name = surface.display_name
+	body.set_meta(&"surface", surface)
+	return body
 
 
 ## Posts on both sides of a straight running +Z from the spawn, for top speed and range checks.
@@ -68,7 +120,9 @@ func _build_rough_patch(parent: Node3D) -> void:
 	for i in 140:
 		var size := Vector3(rng.randf_range(0.6, 2.0), rng.randf_range(0.08, 0.25), rng.randf_range(0.6, 2.0))
 		var pos := origin + Vector3(rng.randf_range(-25.0, 25.0), size.y / 2.0, rng.randf_range(-40.0, 40.0))
-		parent.add_child(_static_box(size, pos, rng.randf_range(0.0, PI), _bump_mat))
+		var bump := _static_box(size, pos, rng.randf_range(0.0, PI), _bump_mat)
+		bump.set_meta(&"surface", ROUGH)
+		parent.add_child(bump)
 
 
 ## A shallow ramp, for checking landings and weight.

@@ -78,6 +78,8 @@ func compute(delta: float) -> void:
 		var x := absf(slip) / peak
 		var curve := sin(minf(x, 1.0) * PI / 2.0) if x <= 1.0 else maxf(0.25, 1.0 - (x - 1.0) * 0.5)
 		align = signf(slip) * curve * tuning.align_gain * grip * speed_ramp
+		# Slippery ground (ice) goes light in the hands.
+		align *= minf(_rover.surface_grip, 1.0)
 	var centering := -_rover.steer_fraction() * tuning.centering_gain * speed_ramp * (1.0 if grounded > 0 else 0.0)
 
 	# Impacts: sudden changes in the body's velocity jolt the wheel.
@@ -99,7 +101,9 @@ func compute(delta: float) -> void:
 		if _last_lengths.has(wheel):
 			travel += absf(length - _last_lengths[wheel])
 		_last_lengths[wheel] = length
-	var target_rumble := clampf(travel / maxf(delta, 0.0001) * tuning.rumble_gain, 0.0, 1.0)
+	var target_rumble := travel / maxf(delta, 0.0001) * tuning.rumble_gain
+	# Broken ground buzzes through the wheel even when the suspension barely moves.
+	target_rumble = clampf(target_rumble + _rover.surface_rumble * speed_ramp, 0.0, 1.0)
 	rumble = lerpf(rumble, target_rumble, 0.3)
 
 	# Weight: a light spring when parked, damping always, heavy with the engine off.

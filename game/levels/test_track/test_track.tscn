@@ -1,4 +1,4 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://levels/test_track/test_track.gd" id="1_track"]
 [ext_resource type="Shader" path="res://levels/test_track/ground_grid.gdshader" id="2_grid"]
@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://systems/hud/game_flow.gd" id="5_flow"]
 [ext_resource type="Script" path="res://systems/wheel/wheel_setup.gd" id="6_wheel_setup"]
 [ext_resource type="Script" path="res://levels/test_track/terrain_area.gd" id="7_terrain"]
+[ext_resource type="Script" path="res://systems/hud/goal_zone.gd" id="8_goal"]
 
 [sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
 sky_top_color = Color(0.16, 0.11, 0.25, 1)
@@ -73,6 +74,13 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 190, 0.6, -95)
 [node name="SpawnHill" type="Marker3D" parent="."]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 245, 0.6, 150)
 
+[node name="SpawnIce" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 560)
+
+[node name="Beacon" type="Area3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1590)
+script = ExtResource("8_goal")
+
 [node name="Rover" parent="." instance=ExtResource("3_rover")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
 
@@ -83,6 +91,7 @@ rover = NodePath("../Rover")
 script = ExtResource("5_flow")
 rover = NodePath("../Rover")
 hud = NodePath("../Hud")
+intro_prompt = "Drive up the road to the beacon. Mind the ice. Esc or Start pauses."
 
 [node name="WheelSetup" type="CanvasLayer" parent="."]
 script = ExtResource("6_wheel_setup")
