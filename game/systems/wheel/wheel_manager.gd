@@ -139,6 +139,23 @@ func has_force_feedback() -> bool:
 	return source == SOURCE_SDL and _sdl.has_force_feedback(device_id)
 
 
+## Why force feedback is on or off, in words a player can act on.
+func force_feedback_status() -> String:
+	if not has_wheel():
+		return "No wheel connected."
+	if has_force_feedback():
+		return "Force feedback is on."
+	if source == SOURCE_VIRTUAL:
+		return "Test wheel: no force feedback."
+	if _sdl == null:
+		return "Force feedback is off: the shellbound_wheels plugin didn't load. Check that game/addons/shellbound_wheels/bin/ has the plugin for this system."
+	if source == SOURCE_SDL:
+		return "Force feedback is off: this wheel doesn't report any force feedback effects. Make sure its driver software is running (Logitech Gaming Software or G HUB for Logitech wheels)."
+	if _sdl.get_last_error() != "":
+		return "Force feedback is off: the plugin failed to start (%s)." % _sdl.get_last_error()
+	return "Force feedback is off: the plugin can't see this wheel, so it's being read as a plain controller. Plug the wheel in and start its driver software (Logitech Gaming Software or G HUB for Logitech wheels) before launching the game."
+
+
 ## Force toward the left (positive) or right (negative) of the steering, -1..1.
 func set_steering_force(level: float) -> void:
 	if has_force_feedback():
@@ -205,6 +222,10 @@ func _refresh(joypads_changed := false) -> void:
 	if has_wheel():
 		print("WheelManager: using %s (%s, %s, force feedback %s)" % [
 			device_name, device_key, source, "on" if has_force_feedback() else "off"])
+		if not has_force_feedback():
+			print("WheelManager: " + force_feedback_status())
+			if _sdl:
+				print("WheelManager: controllers shellbound_wheels can see: ", _sdl.get_seen_devices())
 	wheel_changed.emit()
 
 

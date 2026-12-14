@@ -12,7 +12,9 @@ feedback API of its own.
    force feedback may not work.
 2. In LGS, set the wheel's **rotation to 900°** and leave **"Report combined pedals"
    unticked**. Leave "Allow game to adjust settings" ticked.
-3. Plug the wheel in **before** starting the game (or pressing F5 in Godot). The plugin takes
+3. Make sure LGS is **running** (its icon is in the system tray) whenever you play. Having it
+   installed isn't enough.
+4. Plug the wheel in **before** starting the game (or pressing F5 in Godot). The plugin takes
    the wheel over at startup so it can drive force feedback. A wheel plugged in later still
    steers, but without force feedback until you restart.
 
@@ -60,6 +62,18 @@ screen.
 - If the plugin isn't there (or fails to load), Godot reads the wheel itself as a joystick.
   Steering and pedals still work through the same profiles; only force feedback is lost. Its
   axes are kept out of the gamepad bindings so resting pedals don't hold the throttle.
+
+## If force feedback stays off
+
+The F1 setup screen says why when force feedback is off, and Godot's Output panel prints a
+`WheelManager:` line with the reason and the list of controllers the plugin can see.
+
+- "The plugin can't see this wheel": start Logitech Gaming Software, unplug and replug the
+  wheel, then restart the game.
+- "The plugin didn't load": check `game/addons/shellbound_wheels/bin/` has the `.dll`.
+- The first Windows build of the plugin (December 2026) was missing DirectInput, so it never
+  saw any wheel. If you copied the project before that fix, replace the `.dll` in
+  `game/addons/shellbound_wheels/bin/` with the current one.
 
 ## Known limits
 

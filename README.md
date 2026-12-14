@@ -18,6 +18,11 @@ that can call you home.
 You start on the flat test track: posts every 100 m along the straight ahead, a cone ring
 off to the right for cornering, and a rough patch and a ramp off to the left.
 
+Past the track's east side is the terrain area for testing the rover's handling: a rocky
+hill road up a 22 m hill, 15°, 22° and 30° ramps, moguls, a side slope (15° and 25°), a
+boulder field and logs to climb. Press F2 (gamepad: Back) to jump between the start, the
+terrain area and the foot of the hill road.
+
 ## Controls
 
 | Action | Keyboard and mouse | Gamepad |
@@ -29,6 +34,7 @@ off to the right for cornering, and a rough patch and a ramp off to the left.
 | Look around | Click to capture the mouse, then move it; Esc frees it | Right stick |
 | Recentre view | C | Right stick click |
 | Restart | R | Start |
+| Jump to next test spot | F2 | Back |
 | Wheel setup | F1 | |
 
 Racing wheels (a Logitech G27 or any other) work too, with force feedback. Plug the wheel in
@@ -65,3 +71,10 @@ godot --headless --path game --script res://tests/wheel_test.gd
 
 This drives the rover from a virtual racing wheel and checks the profile maths, force
 feedback output, gamepad binding isolation and the F1 setup screen.
+
+```
+godot --headless --path game --script res://tests/terrain_test.gd
+```
+
+This drives the rover up the rocky hill road and the three ramps and checks it climbs them
+without rolling over.

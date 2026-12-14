@@ -12,6 +12,7 @@ var distance_m := 0.0
 var run_over := false
 
 var _empty_timer := -1.0
+var _spawn_index := 0
 
 
 func _ready() -> void:
@@ -32,6 +33,20 @@ func _physics_process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"restart"):
 		restart()
+	elif event.is_action_pressed(&"next_spawn"):
+		jump_to_next_spawn()
+
+
+## Move the rover to the next Marker3D named "Spawn..." in the level (F2).
+func jump_to_next_spawn() -> void:
+	var spawns := get_parent().get_children().filter(func(n): return n is Marker3D and n.name.begins_with("Spawn"))
+	if spawns.is_empty():
+		return
+	_spawn_index = (_spawn_index + 1) % spawns.size()
+	var target: Marker3D = spawns[_spawn_index]
+	rover.global_transform = target.global_transform
+	rover.linear_velocity = Vector3.ZERO
+	rover.angular_velocity = Vector3.ZERO
 
 
 func restart() -> void:

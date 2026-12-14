@@ -34,7 +34,9 @@ build_sdl() { # name, extra cmake args...
 }
 
 build_sdl linux -DCMAKE_C_FLAGS="-fPIC -fvisibility=hidden"
-build_sdl windows -DCMAKE_TOOLCHAIN_FILE="$DEPS/SDL/build-scripts/cmake-toolchain-mingw64-x86_64.cmake"
+# SDL only probes for dinput.h when its audio or video module is on. Without DirectInput
+# the Windows build finds no wheels and has no force feedback at all, so force it.
+build_sdl windows -DCMAKE_TOOLCHAIN_FILE="$DEPS/SDL/build-scripts/cmake-toolchain-mingw64-x86_64.cmake" -DHAVE_DINPUT_H=1
 
 cd "$HERE/shellbound_wheels"
 scons -j"$JOBS" platform=linux target="$TARGET" godot_cpp="$DEPS/godot-cpp" sdl_prefix="$DEPS/sdl-linux-install"

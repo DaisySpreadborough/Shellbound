@@ -17,7 +17,7 @@ env.Append(CPPPATH=["src", os.path.join(sdl, "include")])
 env.Append(LIBPATH=[os.path.join(sdl, "lib")])
 
 if env["platform"] == "windows":
-    env.Append(LIBS=["SDL3", "setupapi", "winmm", "imm32", "version", "ole32", "oleaut32", "uuid", "advapi32", "user32", "gdi32", "shell32", "cfgmgr32", "hid"])
+    env.Append(LIBS=["SDL3", "setupapi", "winmm", "imm32", "version", "ole32", "oleaut32", "uuid", "advapi32", "user32", "gdi32", "shell32", "cfgmgr32", "hid", "dinput8", "dxguid"])
     env.Append(LINKFLAGS=["-static-libgcc", "-static-libstdc++", "-static"])
 else:
     env.Append(LIBS=["SDL3", "pthread", "dl", "m"])

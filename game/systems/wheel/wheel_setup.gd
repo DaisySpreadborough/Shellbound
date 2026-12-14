@@ -126,6 +126,7 @@ func _go(step: Step) -> void:
 		Step.FORCE_TEST:
 			if not _wm.has_force_feedback():
 				_go(Step.FINISH)
+				_body.text = _wm.force_feedback_status() + "\n\nThe wheel still works for driving. Press Save."
 				return
 			_body.text = "Force feedback test. Let go of the wheel and press Test.\nThe game will push the wheel to the left for one second."
 			_next.text = "Test"

@@ -32,15 +32,19 @@ func _ready() -> void:
 	for child in get_children():
 		if child is VehicleWheel3D:
 			_wheels.append(child)
-			if child.use_as_traction:
-				_driven_count += 1
 	apply_tuning()
 
 
 ## Copy the tuning resource onto the body and wheels. Safe to call at runtime.
 func apply_tuning() -> void:
 	mass = tuning.mass_kg
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0.0, tuning.center_of_mass_height, 0.0)
+	_driven_count = 0
 	for wheel in _wheels:
+		wheel.use_as_traction = tuning.all_wheel_drive or not wheel.use_as_steering
+		if wheel.use_as_traction:
+			_driven_count += 1
 		wheel.wheel_friction_slip = tuning.wheel_friction_slip
 		wheel.suspension_stiffness = tuning.suspension_stiffness
 		wheel.suspension_travel = tuning.suspension_travel
@@ -64,9 +68,11 @@ func _physics_process(delta: float) -> void:
 		# A racing wheel sets the angle itself, one to one.
 		_steer = steer_input * tuning.max_steer_rad
 	else:
-		# Keys and sticks: less lock at speed, eased toward the input.
+		# Keys and sticks: a gentle curve near centre, less lock and slower turn-in at speed.
+		var shaped := signf(steer_input) * pow(absf(steer_input), tuning.stick_curve)
 		var lock := tuning.max_steer_rad * lerpf(1.0, tuning.steer_at_top_speed, speed_fraction)
-		_steer = move_toward(_steer, steer_input * lock, tuning.steer_speed * delta)
+		var rate := tuning.steer_speed * lerpf(1.0, tuning.steer_speed_at_top_speed, speed_fraction)
+		_steer = move_toward(_steer, shaped * lock, rate * delta)
 	steering = _steer
 
 	# Throttle and brakes. "Reverse" brakes while rolling forward, then reverses.
@@ -79,13 +85,15 @@ func _physics_process(delta: float) -> void:
 				brake_amount = tuning.brake_force * accel
 			else:
 				throttle = accel
-				force = tuning.engine_force * accel * (1.0 - speed_fraction * speed_fraction)
+				var crawl := tuning.crawl_force * clampf(1.0 - absf(forward_speed) / tuning.crawl_speed_mps, 0.0, 1.0)
+				force = accel * (tuning.engine_force * (1.0 - speed_fraction * speed_fraction) + crawl)
 		elif reverse > 0.0:
 			if forward_speed > 0.5:
 				brake_amount = tuning.brake_force * reverse
 			else:
 				throttle = reverse
-				force = -tuning.reverse_force * reverse
+				var crawl := tuning.crawl_force * clampf(1.0 - absf(forward_speed) / tuning.crawl_speed_mps, 0.0, 1.0)
+				force = -reverse * (tuning.reverse_force + crawl)
 	elif accel > 0.0 or reverse > 0.0:
 		brake_amount = tuning.brake_force * maxf(accel, reverse)
 
