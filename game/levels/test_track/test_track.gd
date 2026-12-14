@@ -27,6 +27,8 @@ var _bump_mat := StandardMaterial3D.new()
 
 
 func _ready() -> void:
+	VisualQuality.changed.connect(_on_quality_changed)
+	_apply_quality()
 	_post_mat.albedo_color = Color("b98cff")
 	_post_mat.emission_enabled = true
 	_post_mat.emission = Color("b98cff") * 0.4
@@ -44,15 +46,18 @@ func _ready() -> void:
 
 ## Tarmac up the straight, split by a sheet of ice. Each piece is tagged with its surface.
 func _build_road(parent: Node3D) -> void:
-	var road_mat := StandardMaterial3D.new()
-	road_mat.albedo_color = Color("2a2430")
-	road_mat.roughness = 0.85
+	var road_mat := ShaderMaterial.new()
+	road_mat.shader = preload("res://art/environment/road_wet.gdshader")
 	var ice_mat := StandardMaterial3D.new()
 	ice_mat.albedo_color = Color("cfe9f5")
 	ice_mat.roughness = 0.08
 	ice_mat.metallic_specular = 1.0
 	var line_mat := StandardMaterial3D.new()
 	line_mat.albedo_color = Color("f4a259")
+	line_mat.roughness = 0.4
+	line_mat.emission_enabled = true
+	line_mat.emission = Color("f4a259")
+	line_mat.emission_energy_multiplier = 0.25
 	var start := -30.0
 	var ice_end := ice_start_m + ice_length_m
 	parent.add_child(_surface_strip(start, ice_start_m, 0.04, road_mat, ROAD))
@@ -148,3 +153,17 @@ func _static_box(size: Vector3, pos: Vector3, yaw: float, mat: Material) -> Stat
 	view.mesh = mesh
 	body.add_child(view)
 	return body
+
+
+## Switch graphics quality by name ("low", "medium", "high"), as F3 does.
+func apply_quality(preset_name: String) -> void:
+	VisualQuality.set_quality(preset_name)
+
+
+func _apply_quality() -> void:
+	VisualQuality.apply($WorldEnvironment.environment, $Sun, get_viewport())
+
+
+func _on_quality_changed(preset: QualityPreset) -> void:
+	_apply_quality()
+	$Hud.show_prompt("Graphics: %s  (F3 to change)" % preset.display_name, 2.0)
