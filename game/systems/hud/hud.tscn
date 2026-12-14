@@ -1,0 +1,109 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://systems/hud/hud.gd" id="1_hud"]
+[ext_resource type="Script" path="res://systems/hud/fuel_gauge.gd" id="2_gauge"]
+
+[sub_resource type="StyleBoxFlat" id="Style_panel"]
+bg_color = Color(0.09, 0.067, 0.12, 0.82)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="Style_game_over"]
+bg_color = Color(0.09, 0.067, 0.12, 0.9)
+
+[node name="Hud" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="Instruments" type="PanelContainer" parent="."]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -224.0
+offset_right = 224.0
+offset_bottom = -24.0
+grow_vertical = 0
+theme_override_styles/panel = SubResource("Style_panel")
+
+[node name="Column" type="VBoxContainer" parent="Instruments"]
+layout_mode = 2
+alignment = 1
+
+[node name="FuelGauge" type="Control" parent="Instruments/Column"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 110)
+layout_mode = 2
+size_flags_vertical = 3
+script = ExtResource("2_gauge")
+
+[node name="Litres" type="Label" parent="Instruments/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.725, 0.549, 1, 1)
+text = "60.0 / 60 L"
+horizontal_alignment = 1
+
+[node name="Range" type="Label" parent="Instruments/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.957, 0.635, 0.349, 1)
+text = "range ~15.0 km"
+horizontal_alignment = 1
+
+[node name="Speed" type="Label" parent="."]
+unique_name_in_owner = true
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -184.0
+offset_top = -72.0
+offset_right = -24.0
+offset_bottom = -24.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_colors/font_color = Color(0.498, 0.847, 0.941, 1)
+theme_override_font_sizes/font_size = 32
+text = "0 km/h"
+horizontal_alignment = 2
+
+[node name="GameOver" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("Style_game_over")
+
+[node name="Column" type="VBoxContainer" parent="GameOver"]
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+
+[node name="Title" type="Label" parent="GameOver/Column"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.957, 0.635, 0.349, 1)
+theme_override_font_sizes/font_size = 48
+text = "Out of fuel"
+horizontal_alignment = 1
+
+[node name="GameOverDetail" type="Label" parent="GameOver/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.725, 0.549, 1, 1)
+horizontal_alignment = 1
+
+[node name="Hint" type="Label" parent="GameOver/Column"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.498, 0.847, 0.941, 1)
+text = "Press R or Start to try again"
+horizontal_alignment = 1

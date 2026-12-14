@@ -1,0 +1,70 @@
+[gd_scene load_steps=15 format=3]
+
+[ext_resource type="Script" path="res://levels/test_track/test_track.gd" id="1_track"]
+[ext_resource type="Shader" path="res://levels/test_track/ground_grid.gdshader" id="2_grid"]
+[ext_resource type="PackedScene" path="res://systems/vehicle/rover.tscn" id="3_rover"]
+[ext_resource type="PackedScene" path="res://systems/hud/hud.tscn" id="4_hud"]
+[ext_resource type="Script" path="res://systems/hud/game_flow.gd" id="5_flow"]
+
+[sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
+sky_top_color = Color(0.16, 0.11, 0.25, 1)
+sky_horizon_color = Color(0.93, 0.55, 0.42, 1)
+ground_bottom_color = Color(0.1, 0.07, 0.12, 1)
+ground_horizon_color = Color(0.93, 0.55, 0.42, 1)
+sun_angle_max = 20.0
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("Sky_mat")
+
+[sub_resource type="Environment" id="Env"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 3
+tonemap_mode = 2
+fog_enabled = true
+fog_light_color = Color(0.75, 0.5, 0.5, 1)
+fog_density = 0.0012
+fog_sky_affect = 0.3
+
+[sub_resource type="BoxShape3D" id="Ground_shape"]
+size = Vector3(4000, 2, 4000)
+
+[sub_resource type="ShaderMaterial" id="Ground_mat"]
+render_priority = 0
+shader = ExtResource("2_grid")
+
+[sub_resource type="PlaneMesh" id="Ground_mesh"]
+material = SubResource("Ground_mat")
+size = Vector2(4000, 4000)
+
+[node name="TestTrack" type="Node3D"]
+script = ExtResource("1_track")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.8660254, -0.15450852, 0.47552833, 0, 0.95105654, 0.309017, -0.50000006, 0.26761657, -0.8236391, 0, 50, 0)
+light_color = Color(1, 0.82, 0.66, 1)
+shadow_enabled = true
+directional_shadow_max_distance = 250.0
+
+[node name="Ground" type="StaticBody3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="Ground"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0)
+shape = SubResource("Ground_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("Ground_mesh")
+
+[node name="Rover" parent="." instance=ExtResource("3_rover")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+
+[node name="Hud" parent="." node_paths=PackedStringArray("rover") instance=ExtResource("4_hud")]
+rover = NodePath("../Rover")
+
+[node name="GameFlow" type="Node" parent="." node_paths=PackedStringArray("rover", "hud")]
+script = ExtResource("5_flow")
+rover = NodePath("../Rover")
+hud = NodePath("../Hud")

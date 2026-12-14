@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="FuelTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/fuel/fuel_tuning.gd" id="1_fuel"]
+
+[resource]
+script = ExtResource("1_fuel")
+capacity_l = 60.0
+start_l = 60.0
+idle_burn_lps = 0.02
+throttle_burn_lps = 0.16
+speed_burn_lps = 0.0015
+nominal_m_per_l = 250.0
+estimate_smoothing = 0.05
+low_fraction = 0.2

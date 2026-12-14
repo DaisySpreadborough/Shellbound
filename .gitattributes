@@ -1,0 +1,9 @@
+# Keep text files with LF endings so Windows and Linux diffs stay clean.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.docx binary
+*.wav binary
+*.ogg binary
+*.glb binary

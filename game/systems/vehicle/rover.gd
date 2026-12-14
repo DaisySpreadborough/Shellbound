@@ -1,0 +1,108 @@
+class_name Rover
+extends VehicleBody3D
+## The player's rover: reads driving input and drives the wheels.
+## Handling numbers live in a RoverTuning resource (game/data/rover.tres).
+
+signal stalled  ## The engine stopped because the tank ran dry.
+
+@export var tuning: RoverTuning
+
+## Set false to stop the engine (empty tank, cutscenes). Steering and brakes still work.
+var engine_running := true:
+	set(value):
+		if engine_running and not value:
+			stalled.emit()
+		engine_running = value
+
+## Throttle actually applied this physics frame, 0..1. Fuel burn reads this.
+var throttle := 0.0
+## Signed speed along the car's forward axis (+Z for VehicleBody3D), in m/s. Negative when reversing.
+var forward_speed := 0.0
+
+var _wheels: Array[VehicleWheel3D] = []
+var _driven_count := 0
+var _steer := 0.0
+## Lets tests and later systems (autopilot, cutscenes) drive without the keyboard.
+var input_override: Callable
+
+
+func _ready() -> void:
+	if tuning == null:
+		tuning = RoverTuning.new()
+	for child in get_children():
+		if child is VehicleWheel3D:
+			_wheels.append(child)
+			if child.use_as_traction:
+				_driven_count += 1
+	apply_tuning()
+
+
+## Copy the tuning resource onto the body and wheels. Safe to call at runtime.
+func apply_tuning() -> void:
+	mass = tuning.mass_kg
+	for wheel in _wheels:
+		wheel.wheel_friction_slip = tuning.wheel_friction_slip
+		wheel.suspension_stiffness = tuning.suspension_stiffness
+		wheel.suspension_travel = tuning.suspension_travel
+		wheel.suspension_max_force = tuning.suspension_max_force
+		wheel.damping_compression = tuning.damping_compression
+		wheel.damping_relaxation = tuning.damping_relaxation
+		wheel.wheel_roll_influence = tuning.roll_influence
+
+
+func _physics_process(delta: float) -> void:
+	var input := _read_input()
+	var accel: float = input.accelerate
+	var reverse: float = input.reverse
+	var steer_input: float = input.steer
+	var handbrake: bool = input.handbrake
+
+	forward_speed = linear_velocity.dot(global_basis.z)
+	var speed_fraction := clampf(absf(forward_speed) / tuning.top_speed_mps, 0.0, 1.0)
+
+	# Steering: less lock at speed, eased toward the input.
+	var lock := tuning.max_steer_rad * lerpf(1.0, tuning.steer_at_top_speed, speed_fraction)
+	_steer = move_toward(_steer, steer_input * lock, tuning.steer_speed * delta)
+	steering = _steer
+
+	# Throttle and brakes. "Reverse" brakes while rolling forward, then reverses.
+	var force := 0.0
+	var brake_amount := 0.0
+	throttle = 0.0
+	if engine_running:
+		if accel > 0.0:
+			if forward_speed < -0.5:
+				brake_amount = tuning.brake_force * accel
+			else:
+				throttle = accel
+				force = tuning.engine_force * accel * (1.0 - speed_fraction * speed_fraction)
+		elif reverse > 0.0:
+			if forward_speed > 0.5:
+				brake_amount = tuning.brake_force * reverse
+			else:
+				throttle = reverse
+				force = -tuning.reverse_force * reverse
+	elif accel > 0.0 or reverse > 0.0:
+		brake_amount = tuning.brake_force * maxf(accel, reverse)
+
+	if is_zero_approx(force) and is_zero_approx(brake_amount):
+		brake_amount = tuning.coast_brake
+
+	# VehicleBody3D gives every driven wheel the full engine_force, so split it.
+	engine_force = force / maxi(_driven_count, 1)
+	for wheel in _wheels:
+		var b := brake_amount
+		if handbrake and not wheel.use_as_steering:
+			b = maxf(b, tuning.handbrake_force)
+		wheel.brake = b
+
+
+func _read_input() -> Dictionary:
+	if input_override.is_valid():
+		return input_override.call()
+	return {
+		accelerate = Input.get_action_strength(&"accelerate"),
+		reverse = Input.get_action_strength(&"brake_reverse"),
+		steer = Input.get_axis(&"steer_right", &"steer_left"),
+		handbrake = Input.is_action_pressed(&"handbrake"),
+	}
