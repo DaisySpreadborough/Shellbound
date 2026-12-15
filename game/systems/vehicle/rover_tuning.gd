@@ -4,9 +4,10 @@ extends Resource
 
 @export_group("Body")
 @export_range(200.0, 6000.0, 10.0, "suffix:kg") var mass_kg: float = 1800.0
-## Centre of mass height above the body origin (the wheel hubs sit at 0.45). Lower is
-## harder to roll. Heavy batteries and tanks under the floor put it low on the rover.
-@export_range(-0.5, 1.5, 0.01, "suffix:m") var center_of_mass_height: float = 0.25
+## Centre of mass height above the body origin (the wheel hubs sit at 0.45, the ground about
+## 0.35 below the origin). Higher tips over sooner. At 0.45 the rover goes over somewhere
+## past 55° of lean, or with a hard yank of the wheel on a slope.
+@export_range(-0.5, 1.5, 0.01, "suffix:m") var center_of_mass_height: float = 0.45
 
 @export_group("Engine and brakes")
 ## Engine force at full throttle, shared by the driven (rear) wheels.
@@ -38,8 +39,19 @@ extends Resource
 @export_range(1.0, 4.0, 0.05) var stick_curve: float = 1.8
 
 @export_group("Wheels")
-## Tire grip on the surface the car was tuned on. Surfaces multiply this.
-@export_range(0.1, 10.0, 0.05) var wheel_friction_slip: float = 2.6
+## Sideways tire grip on the surface the car was tuned on. Surfaces multiply this.
+@export_range(0.1, 10.0, 0.05) var wheel_friction_slip: float = 1.45
+## Most drive or brake force one tire can put down before it breaks loose, as a multiple of
+## the weight on it (a friction coefficient). Surfaces multiply this. Past it, a driven tire
+## spins and a braked tire locks up.
+@export_range(0.1, 3.0, 0.01) var tire_grip_g: float = 1.1
+## Grip left once a tire is spinning or sliding, as a fraction of tire_grip_g. Below 1, so
+## flooring it on ice pulls less than feathering the throttle, and a locked tire stops slower.
+@export_range(0.1, 1.0, 0.01) var slide_grip: float = 0.7
+## Sideways grip left while a tire spins (rear wheelspin is what swings the tail out).
+@export_range(0.0, 1.0, 0.01) var spin_side_grip: float = 0.35
+## Below this ground speed a locked tire holds still instead of sliding.
+@export_range(0.1, 3.0, 0.05, "suffix:m/s") var lock_min_speed: float = 0.6
 ## Surface used for ground that has no "surface" metadata.
 @export var default_surface: SurfaceType
 @export_range(1.0, 200.0, 0.5) var suspension_stiffness: float = 45.0
@@ -48,4 +60,6 @@ extends Resource
 @export_range(100.0, 50000.0, 100.0, "suffix:N") var suspension_max_force: float = 12000.0
 @export_range(0.0, 10.0, 0.05) var damping_compression: float = 1.6
 @export_range(0.0, 10.0, 0.05) var damping_relaxation: float = 2.2
-@export_range(0.0, 1.0, 0.01) var roll_influence: float = 0.15
+## How much the tires' sideways grip leans the body in a turn: 1 is physical, lower damps
+## body roll and makes rollovers harder. Godot's vehicle uses this to stop easy flips.
+@export_range(0.0, 1.0, 0.01) var roll_influence: float = 0.5

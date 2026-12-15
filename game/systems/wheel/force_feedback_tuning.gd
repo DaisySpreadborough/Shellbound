@@ -28,3 +28,5 @@ extends Resource
 ## Body acceleration above this counts as an impact and jolts the wheel.
 @export_range(5.0, 100.0, 1.0, "suffix:m/s²") var impact_threshold := 30.0
 @export_range(0.0, 1.0, 0.01) var impact_gain := 0.6
+## Judder when tires spin or lock up, at all four wheels slipping.
+@export_range(0.0, 1.0, 0.01) var slip_rumble := 0.25

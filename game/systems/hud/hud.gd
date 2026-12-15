@@ -117,7 +117,15 @@ func _process(delta: float) -> void:
 	if s:
 		_surface.text = "● " + s.display_name.to_upper()
 		var lamp := s.lamp_color
-		if s.grip < 0.5 and fmod(_blink_time, 0.6) < 0.3:
+		var flash := s.grip < 0.5
+		# Tires breaking loose: say which way, and flash whatever the surface.
+		if rover.locked_wheels > 0:
+			_surface.text += "  WHEELS LOCKED"
+			flash = true
+		elif rover.spinning_wheels > 0:
+			_surface.text += "  WHEELSPIN"
+			flash = true
+		if flash and fmod(_blink_time, 0.6) < 0.3:
 			lamp = lamp.darkened(0.5)
 		_surface.add_theme_color_override(&"font_color", lamp)
 

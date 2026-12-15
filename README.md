@@ -25,8 +25,16 @@ off to the right for cornering, and a rough patch and a ramp off to the left.
 
 Past the track's east side is the terrain area for testing the rover's handling: a rocky
 hill road up a 22 m hill, 15°, 22° and 30° ramps, moguls, a side slope (15° and 25°), a
-boulder field and logs to climb. Press F2 (gamepad: Back) to jump between the start, the
-terrain area and the foot of the hill road.
+boulder field, logs to climb, and a tip ramp: a wedge under the left wheels only that leans
+the rover over until it rolls (past about 55-65° of lean). A wide frozen lake sits beside the
+ice sheet on the road, for practising wheelspin, locked-wheel slides and handbrake turns.
+Press F2 (gamepad: Back) to jump between the start, the terrain area, the hill road, the tip
+ramp, the road ice and the frozen lake.
+
+Tires can break loose. Ask for more drive or braking than the ground can take and they spin
+or lock up (the traction lamp says WHEELSPIN or WHEELS LOCKED). On ice, ease the throttle
+to pull away and brake gently; locked wheels don't steer. If the rover rolls over, press T
+(gamepad: Y) to winch it back onto its wheels.
 
 ## Controls
 
@@ -40,6 +48,7 @@ terrain area and the foot of the hill road.
 | Recentre view | C | Right stick click |
 | Restart | R | Start |
 | Jump to next test spot | F2 | Back |
+| Right a rolled rover | T | Y (north button) |
 | Wheel setup | F1 | |
 
 Racing wheels (a Logitech G27 or any other) work too, with force feedback. Plug the wheel in
@@ -83,3 +92,11 @@ godot --headless --path game --script res://tests/terrain_test.gd
 
 This drives the rover up the rocky hill road and the three ramps and checks it climbs them
 without rolling over.
+
+```
+godot --headless --path game --script res://tests/handling_test.gd
+```
+
+This checks tire slip and rollovers: wheelspin, locked wheels and a handbrake slide on the
+frozen lake, grip on dirt, no rollover from a hard keyboard turn at speed, going over on the
+tip ramp, and winching the rover back upright.
