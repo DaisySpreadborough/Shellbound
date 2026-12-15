@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Shellbound"
 config/description="Keep one sealed rover alive across a roofed-over planet."
-run/main_scene="res://levels/route/route.tscn"
+run/main_scene="res://levels/region/region.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://icon.svg"
 
@@ -654,6 +654,17 @@ wipers={
 "echo": false,
 "script": null
 )]
+}
+
+[shader_globals]
+
+sb_curve_radius={
+"type": "float",
+"value": 0.0
+}
+sb_origin={
+"type": "vec2",
+"value": Vector2(0, 0)
 }
 
 [physics]

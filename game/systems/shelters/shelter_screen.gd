@@ -30,6 +30,8 @@ var _fuel_label: Label
 var _log: Label
 var _leave: Button
 var _map: RouteMap
+## A level's own map in place of the route map (generated regions); redrawn on refresh.
+var _custom_map: Control
 
 
 func _ready() -> void:
@@ -56,6 +58,15 @@ func open(at: Shelter, status: String) -> void:
 	_refresh()
 	show()
 	_leave.grab_focus()
+
+
+## Show this map on the right instead of the route map (a generated region's chart).
+func use_map(map: Control) -> void:
+	_custom_map = map
+	map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_map.get_parent().add_child(map)
+	_map.hide()
 
 
 func close() -> void:
@@ -165,6 +176,8 @@ func _refresh() -> void:
 	_fuel_label.text = "Fuel %.1f / %d L   ·   range ~%.1f km   ·   cargo %d kg" % [
 		_fuel.litres, roundi(_fuel.tuning.capacity_l), _fuel.range_m() / 1000.0, roundi(rover.cargo_kg)]
 	_map.queue_redraw()
+	if _custom_map:
+		_custom_map.queue_redraw()
 
 
 func _build() -> void:
