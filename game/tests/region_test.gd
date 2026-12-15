@@ -119,6 +119,14 @@ func _check_plan(plan: RegionPlan) -> void:
 	_check(plan.depots.all(func(d): return not (d.required and d.dry)), "no depot a link needs is dry")
 	var ice := plan.roads.filter(func(r): return r.ice_from >= 0)
 	_check(ice.all(func(r): return r.zone != RegionPlan.Zone.OPEN), "ice only away from open land (%d icy links)" % ice.size())
+	# Each chunk carries exactly the road that runs through it, so its collision comes with it.
+	var pieces_ok := true
+	for key: Vector2i in plan.chunk_pieces:
+		for piece: Array in plan.chunk_pieces[key]:
+			var rp: PackedVector2Array = plan.roads[piece[0]].points
+			for k in range(piece[1], piece[2]):
+				pieces_ok = pieces_ok and plan.chunk_key_of(rp[k]) == key
+	_check(pieces_ok, "road pieces stay inside the chunk that builds them")
 	# Roads are flat where they run: the ground under a road point is the road's height.
 	var r0: Dictionary = plan.roads[0]
 	var mid: int = r0.points.size() / 2

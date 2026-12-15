@@ -60,7 +60,9 @@ func _run() -> void:
 	# The nearest towers on the horizon.
 	var ti := plan.nearest_tower(pts[k])
 	var tw := world.map_to_world(plan.towers[ti].pos, 0.0)
-	await _look(at + Vector3.UP * 3.0, at + (tw - at).normalized() * 1000.0 + Vector3.UP * 180.0)
+	var to_tower := (tw - at).normalized()
+	var beside := at + to_tower.cross(Vector3.UP) * 14.0 + Vector3.UP * 3.0
+	await _look(beside, beside + to_tower * 1000.0 + Vector3.UP * 150.0)
 	await _shot(out_dir, "towers_horizon")
 	# Up high: the road network, shelters and the ground falling away with the planet.
 	await _look(at + Vector3.UP * 220.0, at + (ahead - at).normalized() * 3000.0)

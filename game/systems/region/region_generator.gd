@@ -429,22 +429,21 @@ func _index(plan: RegionPlan) -> void:
 					arr.append(ri)
 					arr.append(si)
 					plan.chunk_segments[key] = arr
-		# Pieces of road mesh, about 640 m long, split where ice starts and stops.
+		# Pieces of road mesh, cut where the road crosses into another chunk (so a chunk's
+		# roads, and their collision, arrive with it), every 32 points, and where ice
+		# starts and stops.
 		var cuts: Array[int] = [0]
-		var k := 32
-		while k < pts.size() - 1:
-			cuts.append(k)
-			k += 32
-		if r.ice_from >= 0:
-			cuts.append(r.ice_from)
-			cuts.append(r.ice_to)
+		var run := 0
+		for k in range(1, pts.size() - 1):
+			run += 1
+			if plan.chunk_key_of(pts[k]) != plan.chunk_key_of(pts[k - 1]) or run >= 32 or k == r.ice_from or k == r.ice_to:
+				cuts.append(k)
+				run = 0
 		cuts.append(pts.size() - 1)
-		cuts.sort()
 		for m in cuts.size() - 1:
 			if cuts[m + 1] <= cuts[m]:
 				continue
-			var mid := pts[(cuts[m] + cuts[m + 1]) / 2]
-			var key := plan.chunk_key_of(mid)
+			var key := plan.chunk_key_of(pts[cuts[m]])
 			if not plan.chunk_pieces.has(key):
 				plan.chunk_pieces[key] = []
 			plan.chunk_pieces[key].append([ri, cuts[m], cuts[m + 1]])

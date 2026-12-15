@@ -29,7 +29,8 @@ var roads: Array[Dictionary] = []
 ## {pos: Vector2, height, road, capacity, stock, dry: bool, required: bool}
 var depots: Array[Dictionary] = []
 
-## Chunk key -> Array of [road, first point, last point] pieces whose middle is in the chunk.
+## Chunk key -> Array of [road, first point, last point] pieces that lie in the chunk (all
+## but their last point, which starts the next piece).
 var chunk_pieces := {}
 ## Chunk key -> PackedInt32Array of (road, segment) pairs that shape ground in the chunk.
 var chunk_segments := {}
