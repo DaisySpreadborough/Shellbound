@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="QualityPreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/visuals/quality_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "High"
+volumetric_fog = true
+fog_grid = 128
+ssr = true
+ssr_steps = 64
+ssao = true
+sdfgi = true
+glow = true
+shadow_distance = 300.0
+marker_lights = true
+msaa = 1
