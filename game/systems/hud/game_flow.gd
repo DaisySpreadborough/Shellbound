@@ -67,6 +67,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Keep the viewport: restart() takes this node out of the tree.
+	var viewport := get_viewport()
 	if event.is_action_pressed(&"restart"):
 		restart()
 	elif event.is_action_pressed(&"pause"):
@@ -80,7 +82,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		jump_to_next_spawn()
 	else:
 		return
-	get_viewport().set_input_as_handled()
+	viewport.set_input_as_handled()
 
 
 ## Pause or resume: stops physics, lets go of the racing wheel, frees the mouse.

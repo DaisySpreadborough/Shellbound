@@ -53,6 +53,8 @@ func _ready() -> void:
 	_capture_gamepad_templates()
 	Input.joy_connection_changed.connect(func(_d, _c): _refresh(true))
 	_refresh()
+	if not has_wheel():
+		_log_no_wheel()
 
 
 func _process(delta: float) -> void:
@@ -227,6 +229,18 @@ func _refresh(joypads_changed := false) -> void:
 			if _sdl:
 				print("WheelManager: controllers shellbound_wheels can see: ", _sdl.get_seen_devices())
 	wheel_changed.emit()
+
+
+## Startup note for the log when no wheel is found, so a missing wheel can be told apart
+## from one the game sees but can't use.
+func _log_no_wheel() -> void:
+	print("WheelManager: no racing wheel found.")
+	if _sdl == null:
+		print("WheelManager: the shellbound_wheels plugin didn't load.")
+	else:
+		print("WheelManager: controllers shellbound_wheels can see: ", _sdl.get_seen_devices())
+	var pads := Input.get_connected_joypads().map(func(id): return Input.get_joy_name(id))
+	print("WheelManager: controllers Godot can see: ", pads)
 
 
 func _find_wheel() -> Dictionary:
