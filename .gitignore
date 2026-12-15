@@ -32,3 +32,4 @@ native/.deps/
 game/addons/*/bin/*.a
 game/addons/*/bin/*.lib
 game/addons/*/bin/*.exp
+__pycache__/

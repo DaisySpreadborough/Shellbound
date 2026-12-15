@@ -1,4 +1,4 @@
-[gd_scene load_steps=28 format=3]
+[gd_scene load_steps=26 format=3]
 
 [ext_resource type="Script" path="res://systems/vehicle/rover.gd" id="1_rover"]
 [ext_resource type="Resource" path="res://data/rover.tres" id="2_tuning"]
@@ -22,28 +22,11 @@
 [ext_resource type="Resource" path="res://data/effects.tres" id="20_effects_tuning"]
 [ext_resource type="Script" path="res://systems/cabin/rover_cabin.gd" id="21_cabin"]
 [ext_resource type="Resource" path="res://data/cabin.tres" id="22_cabin_tuning"]
+[ext_resource type="Script" path="res://systems/vehicle/rover_body.gd" id="23_body"]
+[ext_resource type="PackedScene" path="res://art/rover/tire.glb" id="24_tire"]
 
 [sub_resource type="BoxShape3D" id="Shape_hull"]
 size = Vector3(2.2, 1.5, 4.6)
-
-[sub_resource type="StandardMaterial3D" id="Mat_hull"]
-albedo_color = Color(0.91, 0.89, 0.94, 1)
-roughness = 0.55
-
-[sub_resource type="StandardMaterial3D" id="Mat_tire"]
-albedo_color = Color(0.08, 0.08, 0.09, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="Mesh_lower_hull"]
-material = SubResource("Mat_hull")
-size = Vector3(2.2, 0.8, 4.6)
-
-[sub_resource type="CylinderMesh" id="Mesh_wheel"]
-material = SubResource("Mat_tire")
-top_radius = 0.5
-bottom_radius = 0.5
-height = 0.4
-radial_segments = 24
 
 [node name="Rover" type="VehicleBody3D"]
 script = ExtResource("1_rover")
@@ -55,13 +38,12 @@ shape = SubResource("Shape_hull")
 
 [node name="Body" type="Node3D" parent="."]
 
+[node name="Exterior" type="Node3D" parent="Body"]
+script = ExtResource("23_body")
+
 [node name="Cabin" type="Node3D" parent="Body"]
 script = ExtResource("21_cabin")
 tuning = ExtResource("22_cabin_tuning")
-
-[node name="LowerHull" type="MeshInstance3D" parent="Body"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 0)
-mesh = SubResource("Mesh_lower_hull")
 
 [node name="CabinCamera" type="Camera3D" parent="."]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0.45, 1.72, 0.35)
@@ -112,9 +94,8 @@ use_as_steering = true
 wheel_radius = 0.5
 wheel_rest_length = 0.35
 
-[node name="Mesh" type="MeshInstance3D" parent="WheelFrontLeft"]
-transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
-mesh = SubResource("Mesh_wheel")
+[node name="Mesh" parent="WheelFrontLeft" instance=ExtResource("24_tire")]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0)
 
 [node name="WheelFrontRight" type="VehicleWheel3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 0.45, 1.5)
@@ -122,9 +103,8 @@ use_as_steering = true
 wheel_radius = 0.5
 wheel_rest_length = 0.35
 
-[node name="Mesh" type="MeshInstance3D" parent="WheelFrontRight"]
+[node name="Mesh" parent="WheelFrontRight" instance=ExtResource("24_tire")]
 transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
-mesh = SubResource("Mesh_wheel")
 
 [node name="WheelRearLeft" type="VehicleWheel3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 0.45, -1.5)
@@ -132,9 +112,8 @@ use_as_traction = true
 wheel_radius = 0.5
 wheel_rest_length = 0.35
 
-[node name="Mesh" type="MeshInstance3D" parent="WheelRearLeft"]
-transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
-mesh = SubResource("Mesh_wheel")
+[node name="Mesh" parent="WheelRearLeft" instance=ExtResource("24_tire")]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0)
 
 [node name="WheelRearRight" type="VehicleWheel3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 0.45, -1.5)
@@ -142,6 +121,5 @@ use_as_traction = true
 wheel_radius = 0.5
 wheel_rest_length = 0.35
 
-[node name="Mesh" type="MeshInstance3D" parent="WheelRearRight"]
+[node name="Mesh" parent="WheelRearRight" instance=ExtResource("24_tire")]
 transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
-mesh = SubResource("Mesh_wheel")

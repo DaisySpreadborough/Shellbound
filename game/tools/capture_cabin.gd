@@ -3,7 +3,8 @@ extends SceneTree
 ## views: straight ahead, the dash, a glance right, a look back at the hatch, the wheel
 ## turned with the wipers mid-sweep, and the outside from the drone. Needs a real renderer:
 ##   godot --path game --script res://tools/capture_cabin.gd -- <out_dir> [quality] [views]
-## views is a comma list (forward,dash,right,back,wheel,drone); all by default.
+## views is a comma list (forward,dash,right,back,wheel,drone,side,rear,arm); all by default.
+## rear opens the airlock door; arm has the arm reach for a point beside the rover.
 
 const ROUTE := "res://levels/route/route.tscn"
 
@@ -16,7 +17,7 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var out_dir: String = args[0] if args.size() > 0 else "user://cabin"
 	var quality: String = args[1] if args.size() > 1 else "high"
-	var views := (args[2] if args.size() > 2 else "forward,dash,right,back,wheel,drone").split(",")
+	var views := (args[2] if args.size() > 2 else "forward,dash,right,back,wheel,drone,side,rear,arm").split(",")
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	root.size = Vector2i(1600, 900)
 	root.get_node("VisualQuality").set_quality(quality)
@@ -58,21 +59,38 @@ func _run() -> void:
 		cabin.set_process(true)
 		cabin.set_wipers(false)
 		rover.input_override = Callable()
+	var drone: Camera3D = rover.get_node("DroneCamera")
+	drone.set_process(false)
 	if "drone" in views:
-		var drone: Camera3D = rover.get_node("DroneCamera")
-		drone.set_process(false)
-		drone.current = true
-		drone.global_transform = Transform3D.IDENTITY.looking_at(Vector3(0, -1.2, -1.0), Vector3.UP)
-		drone.global_position = rover.to_global(Vector3(3.2, 3.4, 4.8))
-		drone.look_at(rover.to_global(Vector3(0, 1.4, 0.3)), Vector3.UP)
-		await _frames(30)
-		_save(out_dir, "cabin_drone")
+		await _outside(out_dir, "body_front", drone, rover, Vector3(3.2, 3.4, 4.8), Vector3(0, 1.2, 0.3))
+	if "side" in views:
+		await _outside(out_dir, "body_side", drone, rover, Vector3(-6.0, 1.6, 0.6), Vector3(0, 1.1, 0.0))
+	if "rear" in views:
+		var body: RoverBody = rover.get_node("Body/Exterior")
+		body.set_airlock_open(true)
+		await _frames(120)
+		await _outside(out_dir, "body_rear_airlock", drone, rover, Vector3(2.6, 2.6, -6.0), Vector3(0, 1.3, -1.6))
+		body.set_airlock_open(false)
+	if "arm" in views:
+		var arm: RobotArm = rover.get_node("RobotArm")
+		arm.start({label = "Capture", enabled = true, seconds = 30.0, target = rover.to_global(Vector3(-2.3, 0.3, -1.2)), run = func() -> String: return ""})
+		await _frames(150)
+		await _outside(out_dir, "body_arm_working", drone, rover, Vector3(-4.5, 3.6, 3.5), Vector3(-0.8, 1.6, -0.6))
+	cam.current = true
 	quit(0)
 
 
 func _view(dir: String, name: String, cam: Camera3D, rest: Transform3D, yaw: float, pitch: float) -> void:
 	var b := rest.basis * Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, deg_to_rad(pitch))
 	cam.transform = Transform3D(b, rest.origin)
+	await _frames(30)
+	_save(dir, name)
+
+
+func _outside(dir: String, name: String, drone: Camera3D, rover: Rover, from: Vector3, at: Vector3) -> void:
+	drone.current = true
+	drone.global_position = rover.to_global(from)
+	drone.look_at(rover.to_global(at), Vector3.UP)
 	await _frames(30)
 	_save(dir, name)
 

@@ -8,8 +8,6 @@ extends Node3D
 ## Sits under Rover/Body so it leans with the body. Layout is rover space: +Z forward,
 ## +Y up, +X the driver's (left) side.
 
-const MATERIAL_DIR := "res://art/rover/materials/"
-const GLASS_SHADER := preload("res://art/rover/materials/cabin_glass.gdshader")
 const GLASS_GRIME := preload("res://art/rover/textures/glass_grime.png")
 ## Where the wipers park, degrees from straight up toward the passenger side. Fixed by
 ## the model (WIPER_REST in art/blender/rover_cabin.py); they sweep back from here.
@@ -117,31 +115,19 @@ func _process(delta: float) -> void:
 # --- materials -------------------------------------------------------------
 
 func _dress(node: Node) -> void:
-	var mi := node as MeshInstance3D
-	if mi and mi.mesh:
-		if SCREENS.has(StringName(mi.name)):
-			_make_screen(mi)
-		elif mi.name.begins_with("Windscreen") or mi.name.begins_with("SideWindow"):
-			_make_glass(mi)
-		else:
-			for i in mi.mesh.get_surface_count():
-				var src := mi.mesh.surface_get_material(i)
-				var path := MATERIAL_DIR + (src.resource_name if src else "") + ".tres"
-				if src and ResourceLoader.exists(path):
-					mi.set_surface_override_material(i, load(path))
-		# Small trim casts no useful shadow; the shell and big panels do.
-		if mi.name.begins_with("Wiper") or mi.name == "SteeringWheel":
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	for c in node.get_children():
-		_dress(c)
+	RoverMaterials.dress(node)
+	for n in SCREENS:
+		var s := node.find_child(String(n), true, false) as MeshInstance3D
+		if s:
+			_make_screen(s)
+	for n in ["Windscreen", "SideWindowDriver", "SideWindowPassenger"]:
+		var g := node.find_child(n, true, false) as MeshInstance3D
+		if g:
+			_make_glass(g)
 
 
 func _make_glass(mi: MeshInstance3D) -> void:
-	var m := ShaderMaterial.new()
-	m.shader = GLASS_SHADER
-	var box := mi.mesh.get_aabb()
-	m.set_shader_parameter(&"size", Vector2(box.size.x, box.size.y))
-	m.set_shader_parameter(&"grime_tex", GLASS_GRIME)
+	var m := RoverMaterials.glass(mi, GLASS_GRIME)
 	var is_windscreen := mi.name.begins_with("Windscreen")
 	m.set_shader_parameter(&"has_wipers", is_windscreen)
 	if is_windscreen:
@@ -160,8 +146,6 @@ func _make_glass(mi: MeshInstance3D) -> void:
 		var sweep := tuning.wiper_sweep_deg
 		m.set_shader_parameter(&"sweep_a", Vector2(WIPER_REST_DEG[0] - sweep, WIPER_REST_DEG[0]))
 		m.set_shader_parameter(&"sweep_b", Vector2(WIPER_REST_DEG[1] - sweep, WIPER_REST_DEG[1]))
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_glass_mats.append(m)
 
 
