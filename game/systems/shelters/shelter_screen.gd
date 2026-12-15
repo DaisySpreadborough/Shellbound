@@ -172,20 +172,26 @@ func _build() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.09, 0.067, 0.12, 1.0)
-	style.set_content_margin_all(40)
+	style.set_content_margin_all(28)
 	bg.add_theme_stylebox_override(&"panel", style)
 	add_child(bg)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 40)
+	row.add_theme_constant_override(&"separation", 32)
 	bg.add_child(row)
+	# The left column scrolls if the window is too short to show it all.
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(660, 0)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	row.add_child(scroll)
 	var col := VBoxContainer.new()
-	col.custom_minimum_size = Vector2(640, 0)
-	col.add_theme_constant_override(&"separation", 10)
-	row.add_child(col)
-	_title = _label(col, "SHELTER", 40, AMBER)
-	_status = _label(col, "", 17, CYAN)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override(&"separation", 6)
+	scroll.add_child(col)
+	_title = _label(col, "SHELTER", 32, AMBER)
+	_status = _label(col, "", 15, CYAN)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.custom_minimum_size = Vector2(620, 0)
+	_status.custom_minimum_size = Vector2(600, 0)
 
 	_label(col, "ROVER", 15, LAVENDER)
 	_health = _label(col, "", 18, Color.WHITE)
@@ -200,13 +206,13 @@ func _build() -> void:
 		var b := _button(col, "", swap.bind(slot))
 		var info := _label(col, "", 13, Color(1, 1, 1, 0.6))
 		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		info.custom_minimum_size = Vector2(620, 0)
+		info.custom_minimum_size = Vector2(600, 0)
 		_slots[slot] = {button = b, info = info}
 
 	_fuel_label = _label(col, "", 16, AMBER)
 	_log = _label(col, "", 16, CYAN)
 	_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_log.custom_minimum_size = Vector2(620, 0)
+	_log.custom_minimum_size = Vector2(600, 0)
 	_leave = _button(col, "Back to the rover  (F, or B on a gamepad)", func(): leave_pressed.emit())
 
 	var right := VBoxContainer.new()
@@ -232,7 +238,7 @@ func _button(parent: Control, text: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.add_theme_font_size_override(&"font_size", 17)
+	b.add_theme_font_size_override(&"font_size", 16)
 	b.pressed.connect(action)
 	parent.add_child(b)
 	return b
