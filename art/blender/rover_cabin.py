@@ -66,6 +66,10 @@ MATERIALS = {
     "screen": (0.02, 0.02, 0.03, 0.2, 0.0),      # live dash screens (UV 0..1)
     "glass": (0.6, 0.6, 0.65, 0.05, 0.0),        # windows (UV 0..1)
     "mirror": (0.7, 0.7, 0.75, 0.05, 1.0),
+    # Used by the body, wheels and arm (art/blender/rover_body.py).
+    "chassis": (0.1, 0.1, 0.11, 0.7, 0.3),       # dark frame, flares, bumpers
+    "tire": (0.04, 0.04, 0.045, 0.9, 0.0),       # tyre rubber
+    "lamp_white": (0.95, 0.93, 0.85, 0.3, 0.0),  # headlamps
 }
 MAT_INDEX = {name: i for i, name in enumerate(MATERIALS)}
 
@@ -932,4 +936,5 @@ def main():
     print("wrote", OUT)
 
 
-main()
+if __name__ == "__main__":
+    main()

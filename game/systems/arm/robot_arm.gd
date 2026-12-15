@@ -23,12 +23,27 @@ var _condition: RoverCondition
 var _action := {}
 var _elapsed := 0.0
 var _seconds := 1.0
-var _base: Node3D
-var _boom: Node3D
+var _base: Node3D  # turns about Y
+var _shoulder: Node3D  # these three pitch about X
+var _elbow: Node3D
+var _wrist: Node3D
+var _claws: Array[Node3D] = []
+var _claw_open := 0.0
 var _target := Vector3.ZERO  # world point the arm reaches for
 
-## The base's turn when the arm is folded away: boom pointing to the rear.
-const STOWED_YAW := PI
+const MODEL := preload("res://art/rover/arm.glb")
+## Where the turret sits on the airlock roof, and the arm's joints from there. These match
+## art/blender/rover_body.py (SHOULDER, UPPER_LEN, FORE_LEN, FORE_SIDE).
+const MOUNT := Vector3(0.0, 2.065, -1.72)
+const SHOULDER := Vector3(0.0, 0.36, 0.0)
+const UPPER_LEN := 1.35
+const FORE_LEN := 1.2
+const FORE_SIDE := 0.17
+const WRIST_TO_CLAW := Vector3(0.06, 0.0, 0.16)
+## The claw's reach past the wrist, counted as part of the forearm for reaching.
+const CLAW_REACH := 0.35
+## Folded away: upper arm forward along the roof, forearm folded flat back beside it.
+const STOWED_ELBOW := -PI
 
 
 func _ready() -> void:
@@ -169,61 +184,77 @@ func _reach_to(crate: Node3D) -> float:
 	return d.length()
 
 
-## A two-piece arm on the roof: it swings toward its target while working and folds back after.
+## A jointed arm on the airlock roof: it unfolds toward its target while working, the
+## claw opening and closing, and folds flat along the cab roof after.
 func _build_rig() -> void:
-	var metal := StandardMaterial3D.new()
-	metal.albedo_color = Color("d8d2e0")
-	metal.metallic = 0.6
-	metal.roughness = 0.35
-	var joint_mat := StandardMaterial3D.new()
-	joint_mat.albedo_color = Color("f4a259")
-	joint_mat.emission_enabled = true
-	joint_mat.emission = Color("f4a259")
-	joint_mat.emission_energy_multiplier = 0.6
-	# On the cab roof, above the driver's head: it stows folded back along the roof so
-	# nothing hangs over the windscreen.
-	position = Vector3(-0.55, 2.2, 0.35)
+	position = MOUNT
+	var model: Node3D = MODEL.instantiate()
+	RoverMaterials.dress(model)
 	_base = Node3D.new()
+	_base.name = "Base"
 	add_child(_base)
-	var base_mesh := CylinderMesh.new()
-	base_mesh.top_radius = 0.22
-	base_mesh.bottom_radius = 0.28
-	base_mesh.height = 0.2
-	base_mesh.material = joint_mat
-	var bv := MeshInstance3D.new()
-	bv.mesh = base_mesh
-	_base.add_child(bv)
-	_boom = Node3D.new()
-	_boom.position.y = 0.12
-	_base.add_child(_boom)
-	var boom_mesh := BoxMesh.new()
-	boom_mesh.size = Vector3(0.14, 0.14, 2.6)
-	boom_mesh.material = metal
-	var boom_view := MeshInstance3D.new()
-	boom_view.mesh = boom_mesh
-	boom_view.position.z = 1.3
-	_boom.add_child(boom_view)
-	var claw := BoxMesh.new()
-	claw.size = Vector3(0.3, 0.3, 0.3)
-	claw.material = joint_mat
-	var cv := MeshInstance3D.new()
-	cv.mesh = claw
-	cv.position.z = 2.6
-	_boom.add_child(cv)
-	# Folded: lying along the roof, pointing back.
-	_base.rotation.y = STOWED_YAW
-	_boom.rotation.x = 0.0
+	_shoulder = _joint(_base, "Shoulder", SHOULDER)
+	_elbow = _joint(_shoulder, "Elbow", Vector3(0, 0, UPPER_LEN))
+	_wrist = _joint(_elbow, "Wrist", Vector3(FORE_SIDE, 0, FORE_LEN))
+	_claws = [_joint(_wrist, "ClawLeft", WRIST_TO_CLAW), _joint(_wrist, "ClawRight", WRIST_TO_CLAW * Vector3(-1, 1, 1))]
+	# Each model part has its origin on its own pivot.
+	for spec in [["ArmTurret", self], ["ArmBase", _base], ["ArmUpper", _shoulder], ["ArmFore", _elbow],
+			["ArmWrist", _wrist], ["ClawLeft", _claws[0]], ["ClawRight", _claws[1]]]:
+		var mi := model.find_child(spec[0], true, false) as Node3D
+		if mi:
+			mi.get_parent().remove_child(mi)
+			mi.transform = Transform3D.IDENTITY
+			spec[1].add_child(mi)
+	model.free()
+	_elbow.rotation.x = STOWED_ELBOW
+
+
+func _joint(parent: Node3D, joint_name: String, at: Vector3) -> Node3D:
+	var j := Node3D.new()
+	j.name = joint_name
+	j.position = at
+	parent.add_child(j)
+	return j
+
+
+## Shoulder and elbow pitch (positive tips down) that put the claw on a point given as
+## distance forward of and height above the shoulder. Two-bone IK, elbow up.
+static func reach_angles(forward: float, up: float) -> Vector2:
+	var l1 := UPPER_LEN
+	var l2 := FORE_LEN + CLAW_REACH
+	var d := clampf(Vector2(forward, up).length(), 0.4, l1 + l2 - 0.02)
+	var aim := atan2(-up, forward)
+	var b := acos(clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0))
+	var c := acos(clampf((l1 * l1 + l2 * l2 - d * d) / (2.0 * l1 * l2), -1.0, 1.0))
+	return Vector2(aim - b, PI - c)
 
 
 func _animate(delta: float) -> void:
-	var yaw := STOWED_YAW
-	var pitch := 0.0
+	var yaw := 0.0
+	var shoulder := 0.0
+	var elbow := STOWED_ELBOW
+	var wrist := 0.0
+	var claw := 0.0
 	if busy:
 		var local := to_local(_target)
 		yaw = atan2(local.x, local.z)
-		var flat := Vector2(local.x, local.z).length()
-		# Reach down toward the target, with a little working wobble.
-		pitch = clampf(atan2(-local.y, flat), -0.3, 1.2) + sin(_elapsed * 6.0) * 0.05
-	var t := 1.0 - exp(-4.0 * delta)
+		var forward := Vector2(local.x, local.z).length()
+		var angles := reach_angles(forward, local.y - SHOULDER.y)
+		# A little working wobble, and the claw working open and shut.
+		shoulder = angles.x + sin(_elapsed * 6.0) * 0.03
+		elbow = angles.y
+		wrist = sin(_elapsed * 4.0) * 0.15
+		claw = 0.35 + 0.25 * sin(_elapsed * 5.0)
+	var t := 1.0 - exp(-3.0 * delta)
 	_base.rotation.y = lerp_angle(_base.rotation.y, yaw, t)
-	_boom.rotation.x = lerpf(_boom.rotation.x, pitch, t)
+	_shoulder.rotation.x = lerpf(_shoulder.rotation.x, shoulder, t)
+	_elbow.rotation.x = lerpf(_elbow.rotation.x, elbow, t)
+	_wrist.rotation.x = lerpf(_wrist.rotation.x, wrist, t)
+	_claw_open = lerpf(_claw_open, claw, t)
+	_claws[0].rotation.y = _claw_open
+	_claws[1].rotation.y = -_claw_open
+
+
+## Where the claw is now, in world space.
+func claw_position() -> Vector3:
+	return _wrist.global_transform * (WRIST_TO_CLAW + Vector3(-0.06, 0, 0.15))

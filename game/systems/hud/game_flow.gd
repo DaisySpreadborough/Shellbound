@@ -171,6 +171,7 @@ func enter_shelter(shelter: Shelter) -> void:
 	state = State.SHELTER
 	_shelter = shelter
 	_freeze(true)
+	_set_airlock(true)
 	var cargo := rover.get_node_or_null(^"Cargo") as Cargo
 	var lines: PackedStringArray = []
 	if leg_from and leg_from != shelter:
@@ -200,6 +201,7 @@ func leave_shelter() -> void:
 		shelter_screen.close()
 	state = State.DRIVING
 	_freeze(false)
+	_set_airlock(false)
 	leg_from = _shelter
 	_leg_clock = _clock
 	_leg_distance = distance_m
@@ -213,6 +215,13 @@ func leave_shelter() -> void:
 
 
 ## Load another level (F4: test track <-> route).
+## The driver leaves and boards through the airlock at the back of the cab.
+func _set_airlock(open: bool) -> void:
+	var body := rover.get_node_or_null(^"Body/Exterior") as RoverBody
+	if body:
+		body.set_airlock_open(open)
+
+
 func switch_level() -> void:
 	if get_tree().paused:
 		_freeze(false)

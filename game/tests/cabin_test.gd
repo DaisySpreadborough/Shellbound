@@ -86,11 +86,10 @@ func _run() -> void:
 	await _frames(120)
 	_check(not cabin.wipers_on and cabin.wiper_phase < 0.01, "switched off, the wipers park (phase %.2f)" % cabin.wiper_phase)
 
-	# The stowed arm lies back along the roof, not over the windscreen.
+	# The stowed arm folds flat on the roof, its claw well behind the windscreen.
 	var arm: RobotArm = rover.get_node("RobotArm")
-	var boom: Node3D = arm.get("_boom")
-	var tip := rover.to_local(boom.global_transform * Vector3(0, 0, 2.6))
-	_check(tip.z < 0.0, "stowed arm points back along the roof (tip z %.2f)" % tip.z)
+	var tip := rover.to_local(arm.claw_position())
+	_check(tip.z < 0.0, "stowed arm's claw is back over the airlock (z %.2f)" % tip.z)
 
 	# Visual only: no new collision on the rover.
 	var shapes := 0
