@@ -161,7 +161,7 @@ func apply_quality(preset_name: String) -> void:
 
 
 func _apply_quality() -> void:
-	VisualQuality.apply($WorldEnvironment.environment, $Sun, get_viewport())
+	VisualQuality.apply($WorldEnvironment.environment, $RoofLight, get_viewport())
 
 
 func _on_quality_changed(preset: QualityPreset) -> void:

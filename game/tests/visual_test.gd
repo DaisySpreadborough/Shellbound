@@ -19,14 +19,14 @@ func _run() -> void:
 	root.add_child(track)
 	await process_frame
 	var env: Environment = track.get_node("WorldEnvironment").environment
-	var sun: DirectionalLight3D = track.get_node("Sun")
+	var light: DirectionalLight3D = track.get_node("RoofLight")
 
 	_check(vq.PRESETS.size() == 3, "three quality presets")
 	vq.set_quality("low")
 	_check(not env.volumetric_fog_enabled and not env.ssr_enabled and not env.sdfgi_enabled,
 		"low turns off volumetric fog, SSR and SDFGI")
 	_check(env.fog_enabled, "low keeps distance fog")
-	_check(is_equal_approx(sun.directional_shadow_max_distance, 120.0), "low shortens shadows")
+	_check(is_equal_approx(light.directional_shadow_max_distance, 120.0), "low shortens shadows")
 	var lights := track.get_node("Scenery/Bollards").find_children("*", "OmniLight3D", false, false)
 	_check(lights.size() > 50, "bollards have lights (%d)" % lights.size())
 	_check(lights.all(func(l): return not l.visible), "low hides bollard lights")

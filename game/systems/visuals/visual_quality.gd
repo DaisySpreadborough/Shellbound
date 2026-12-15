@@ -1,7 +1,7 @@
 extends Node
 ## Autoload "VisualQuality": the current graphics preset. F3 cycles it in game, and
 ## the choice is saved to user://settings.cfg. Levels call apply() with their
-## Environment and sun, and listen to changed to re-apply.
+## Environment and main light, and listen to changed to re-apply.
 
 signal changed(preset: QualityPreset)
 
@@ -53,8 +53,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		cycle()
 
 
-## Push the preset's switches onto an Environment, the sun and the viewport.
-func apply(env: Environment, sun: DirectionalLight3D, viewport: Viewport) -> void:
+## Push the preset's switches onto an Environment, the main light and the viewport.
+func apply(env: Environment, light: DirectionalLight3D, viewport: Viewport) -> void:
 	var p := current()
 	env.volumetric_fog_enabled = p.volumetric_fog
 	RenderingServer.environment_set_volumetric_fog_volume_size(p.fog_grid, p.fog_grid / 2)
@@ -63,7 +63,7 @@ func apply(env: Environment, sun: DirectionalLight3D, viewport: Viewport) -> voi
 	env.ssao_enabled = p.ssao
 	env.sdfgi_enabled = p.sdfgi
 	env.glow_enabled = p.glow
-	if sun:
-		sun.directional_shadow_max_distance = p.shadow_distance
+	if light:
+		light.directional_shadow_max_distance = p.shadow_distance
 	if viewport:
 		viewport.msaa_3d = p.msaa

@@ -4,7 +4,7 @@ extends Resource
 ## ones that change between presets; the look itself lives in the level's Environment.
 
 @export var display_name := "High"
-## Light-scattering fog with sun shafts. Plain distance fog stays on at every level.
+## Light-scattering fog with light shafts. Plain distance fog stays on at every level.
 @export var volumetric_fog := true
 ## Froxel grid width and height for volumetric fog (depth is half of this).
 @export_range(32, 256, 8) var fog_grid := 128
