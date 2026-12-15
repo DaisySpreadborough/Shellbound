@@ -33,6 +33,16 @@ var _bump_mat := StandardMaterial3D.new()
 func _ready() -> void:
 	VisualQuality.changed.connect(_on_quality_changed)
 	_apply_quality()
+	# The test track is for tuning handling: no wear or damage, and an empty cargo hold,
+	# so the rover drives exactly as tuned. The route level has the full survival loop.
+	var rover := get_node_or_null(^"Rover") as Rover
+	if rover:
+		var condition := rover.get_node_or_null(^"RoverCondition") as RoverCondition
+		if condition:
+			condition.enabled = false
+		var cargo := rover.get_node_or_null(^"Cargo") as Cargo
+		if cargo:
+			cargo.clear()
 	_post_mat.albedo_color = Color("b98cff")
 	_post_mat.emission_enabled = true
 	_post_mat.emission = Color("b98cff") * 0.4

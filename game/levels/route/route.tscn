@@ -1,0 +1,146 @@
+[gd_scene load_steps=22 format=3]
+
+[ext_resource type="Script" path="res://levels/route/route.gd" id="1_route"]
+[ext_resource type="Shader" path="res://levels/test_track/ground_grid.gdshader" id="2_grid"]
+[ext_resource type="PackedScene" path="res://systems/vehicle/rover.tscn" id="3_rover"]
+[ext_resource type="PackedScene" path="res://systems/hud/hud.tscn" id="4_hud"]
+[ext_resource type="Script" path="res://systems/hud/game_flow.gd" id="5_flow"]
+[ext_resource type="Script" path="res://systems/wheel/wheel_setup.gd" id="6_wheel_setup"]
+[ext_resource type="Script" path="res://systems/roads/road_network.gd" id="7_roads"]
+[ext_resource type="Resource" path="res://data/routes/slice.tres" id="8_layout"]
+[ext_resource type="Shader" path="res://art/environment/shell_sky.gdshader" id="9_sky"]
+[ext_resource type="Script" path="res://levels/test_track/scenery.gd" id="10_scenery"]
+[ext_resource type="Script" path="res://systems/shelters/shelter_screen.gd" id="11_screen"]
+
+[sub_resource type="ShaderMaterial" id="Sky_mat"]
+shader = ExtResource("9_sky")
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("Sky_mat")
+radiance_size = 2
+
+[sub_resource type="Environment" id="Env"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.85
+reflected_light_source = 2
+tonemap_mode = 4
+tonemap_exposure = 1.05
+tonemap_white = 8.0
+ssr_enabled = true
+ssr_max_steps = 64
+ssr_fade_in = 0.1
+ssr_depth_tolerance = 0.5
+ssao_enabled = true
+ssao_radius = 1.5
+ssao_intensity = 1.5
+sdfgi_use_occlusion = true
+sdfgi_cascades = 4
+sdfgi_energy = 0.8
+glow_enabled = true
+glow_levels/1 = 0.3
+glow_levels/2 = 0.6
+glow_levels/3 = 1.0
+glow_levels/5 = 0.4
+glow_intensity = 0.7
+glow_strength = 1.1
+glow_bloom = 0.0
+glow_blend_mode = 1
+glow_hdr_threshold = 1.2
+fog_enabled = true
+fog_light_color = Color(0.62, 0.58, 0.62, 1)
+fog_light_energy = 0.9
+fog_sun_scatter = 0.0
+fog_density = 0.00032
+fog_aerial_perspective = 0.55
+fog_sky_affect = 0.15
+fog_height = 6.0
+fog_height_density = 0.006
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.004
+volumetric_fog_albedo = Color(0.9, 0.86, 0.88, 1)
+volumetric_fog_emission = Color(0.08, 0.07, 0.08, 1)
+volumetric_fog_anisotropy = 0.2
+volumetric_fog_length = 220.0
+volumetric_fog_detail_spread = 2.0
+volumetric_fog_ambient_inject = 0.4
+volumetric_fog_sky_affect = 0.0
+adjustment_enabled = true
+adjustment_contrast = 1.06
+adjustment_saturation = 1.0
+
+[sub_resource type="BoxShape3D" id="Ground_shape"]
+size = Vector3(4000, 2, 4000)
+
+[sub_resource type="ShaderMaterial" id="Ground_mat"]
+render_priority = 0
+shader = ExtResource("2_grid")
+shader_parameter/grid_strength = 0.0
+
+[sub_resource type="PlaneMesh" id="Ground_mesh"]
+material = SubResource("Ground_mat")
+size = Vector2(4000, 4000)
+
+[node name="Route" type="Node3D"]
+script = ExtResource("1_route")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env")
+
+[node name="RoofLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.768221, -0.589294, 0.250138, 0, 0.390727, 0.920506, -0.640184, -0.707153, 0.300165, 0, 60, 0)
+light_color = Color(1, 0.9, 0.76, 1)
+light_energy = 0.9
+light_volumetric_fog_energy = 0.5
+shadow_enabled = true
+shadow_blur = 3.0
+directional_shadow_max_distance = 300.0
+
+[node name="Ground" type="StaticBody3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="Ground"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0)
+shape = SubResource("Ground_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("Ground_mesh")
+
+[node name="Scenery" type="Node3D" parent="."]
+script = ExtResource("10_scenery")
+build_bollards = false
+
+[node name="Roads" type="Node3D" parent="."]
+script = ExtResource("7_roads")
+layout = ExtResource("8_layout")
+
+[node name="SpawnFork" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0.6, -620)
+
+[node name="SpawnCollapse" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 115, 0.6, 680)
+
+[node name="SpawnYard" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 380, 0.6, 870)
+
+[node name="Rover" parent="." instance=ExtResource("3_rover")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 150, 0.6, -1450)
+
+[node name="Hud" parent="." node_paths=PackedStringArray("rover") instance=ExtResource("4_hud")]
+rover = NodePath("../Rover")
+
+[node name="ShelterScreen" type="CanvasLayer" parent="." node_paths=PackedStringArray("rover", "network")]
+script = ExtResource("11_screen")
+rover = NodePath("../Rover")
+network = NodePath("../Roads")
+
+[node name="GameFlow" type="Node" parent="." node_paths=PackedStringArray("rover", "hud", "shelter_screen")]
+script = ExtResource("5_flow")
+rover = NodePath("../Rover")
+hud = NodePath("../Hud")
+shelter_screen = NodePath("../ShelterScreen")
+recovery_uses_arm = true
+other_level = "res://levels/test_track/test_track.tscn"
+
+[node name="WheelSetup" type="CanvasLayer" parent="."]
+script = ExtResource("6_wheel_setup")

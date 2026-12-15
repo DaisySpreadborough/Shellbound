@@ -15,6 +15,8 @@ var litres := 0.0
 var burn_lps := 0.0
 ## Recent economy, smoothed over distance driven.
 var metres_per_litre := 0.0
+## Multiplies driving burn (not idle). Fitted parts and engine damage set it; 1 = as tuned.
+var burn_scale := 1.0
 
 var _rover: Rover
 var _was_low := false
@@ -56,6 +58,14 @@ func range_m() -> float:
 	return litres * metres_per_litre
 
 
+## Set the tank to an amount outright (a level that starts part-full).
+func set_level(amount_l: float) -> void:
+	litres = clampf(amount_l, 0.0, tuning.capacity_l)
+	_was_low = is_low()
+	_rover.engine_running = litres > 0.0
+	changed.emit(litres, tuning.capacity_l)
+
+
 ## Add fuel (pickups, shelters). Returns the litres that fit.
 func refuel(amount_l: float) -> float:
 	var added := clampf(amount_l, 0.0, tuning.capacity_l - litres)
@@ -77,7 +87,7 @@ func spend(amount_l: float) -> float:
 ## How much harder than on the tuned ground the engine works right now: surface times load.
 func driving_burn_factor() -> float:
 	var load_factor := 1.0 + tuning.load_burn_per_tonne * _rover.cargo_kg / 1000.0
-	return _rover.surface_fuel_factor * load_factor
+	return _rover.surface_fuel_factor * load_factor * burn_scale
 
 
 func _physics_process(delta: float) -> void:

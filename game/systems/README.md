@@ -1,6 +1,6 @@
 # Systems
 
-One folder per system from the development plan. Phase 1 has:
+One folder per system from the development plan. Phases 1 and 2 have:
 
 | Folder | Plan system | What is here |
 |---|---|---|
@@ -9,6 +9,13 @@ One folder per system from the development plan. Phase 1 has:
 | `fuel/` | 3. Fuel and range | `FuelTank` (burn by throttle, surface and cargo; refuel, spend, range estimate), `FuelTuning` |
 | `hud/` | 4. HUD and game flow | `Hud` (gauge, range, traction lamp, goal distance, prompts, pause, end screens), `GameFlow` (pause, win, lose, restart), `GoalZone` (beacon the rover drives into) |
 | `visuals/` | Visual pipeline (V0) | `VisualQuality` autoload (Low/Medium/High, F3 cycles, saved to `user://settings.cfg`), `QualityPreset` (presets in `data/quality/`) |
+| `roads/` | 5. Road network | `RouteLayout` (hand-placed graph of `RouteStop`s and `RoadSpan`s, in `data/routes/`), `RoadNetwork` (builds road, ice, the collapsed stretch, shelters and salvage yards from it), `RouteMap` (map on the shelter screen) |
+| `damage/` | 6. Damage and wear | `RoverCondition` (tires, chassis, engine health; wear by surface, knocks; applies parts and wear to the rover), `ConditionTuning` |
+| `parts/` | 7. Parts and loadout | `PartDef` (one part, multipliers on the stock rover; `data/parts/`), `Loadout` (fitted parts, one per slot) |
+| `cargo/` | 8. Cargo and food | `Cargo` (rations, repair kits, spare parts, fed or hungry), `CargoTuning` |
+| `arm/` | 9. Robot arm | `RobotArm` (salvage, repair with a kit, winch free for fuel), `ArmPanel` (Tab menu), `SalvageCrate`, `ArmTuning` |
+| `shelters/` | 10. Shelters | `Shelter` (drive-in garage with a bay, built by `RoadNetwork`), `ShelterScreen` (eat, repair, swap parts, map) |
+| `drone/` | 11. Drone camera | `DroneCamera` (V: short third-person flight for fuel), `DroneTuning` |
 | `boot/` | (startup) | `ClassCacheCheck` autoload: stops with a clear message if Godot's class_name cache is stale after a pull |
 | `wheel/` | 2. Cabin camera and controls | Racing wheels: `WheelManager` autoload, `WheelProfile`, `WheelForceFeedback`, `WheelSetup` (F1) |
 
@@ -21,6 +28,18 @@ Rules of thumb:
   `Rover.surface_changed`, `GoalZone.reached`, `GameFlow.run_ended`)
   so later systems (drone, robot arm, shelters) can hook in without edits here.
 - Other systems spend fuel through `FuelTank.spend()` and add it through `FuelTank.refuel()`.
+- Parts and wear reach the driving only through `Rover.grip_modifier`, `Rover.power_scale` and
+  `FuelTank.burn_scale`, all set in one place (`RoverCondition.apply_to_rover()`). Stock parts on a
+  healthy rover leave all three at "as tuned", so handling only changes when a part is fitted
+  or something is badly worn.
+- Carried weight goes through `Rover.set_load(key, kg)` (`&"cargo"`, `&"parts"`).
+
+Levels:
+
+- `levels/route/` is the main scene: the Phase 2 leg from Shelter 7 to Shelter 12. Its road
+  graph is `data/routes/slice.tres`; the start fuel is on the Route node.
+- `levels/test_track/` is the tuning ground. Wear and damage are off there and the cargo hold
+  starts empty, so the rover drives exactly as tuned. F4 switches between the two.
 
 Visuals (see the visual pipeline plan):
 

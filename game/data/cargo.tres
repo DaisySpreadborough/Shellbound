@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="CargoTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/cargo/cargo_tuning.gd" id="1_cargo"]
+
+[resource]
+script = ExtResource("1_cargo")
+ration_kg = 3.0
+repair_kit_kg = 12.0
+start_rations = 1
+start_repair_kits = 1

@@ -2,11 +2,14 @@ class_name GameFlow
 extends Node
 ## Run state for a level: tracks distance, ends the run on an empty tank, wins it at a
 ## GoalZone, pauses, restarts, rights a rolled rover, and raises cabin prompts (low fuel,
-## ice ahead, rolled over).
+## ice ahead, rolled over). On a route it also runs the shelters: park in one and press F
+## to get out (ShelterScreen); driving from one shelter to another completes a leg.
 
 signal run_ended(won: bool)
+## The rover arrived at a different shelter from the one it set out from.
+signal leg_completed(from: Shelter, to: Shelter)
 
-enum State { DRIVING, PAUSED, WON, LOST }
+enum State { DRIVING, PAUSED, WON, LOST, SHELTER }
 
 @export var rover: Rover
 @export var hud: Hud
@@ -18,6 +21,13 @@ enum State { DRIVING, PAUSED, WON, LOST }
 @export_range(0.0, 120.0, 1.0) var surface_warning_cooldown := 20.0
 ## Seconds on its side or roof, nearly still, before the rover offers to right itself.
 @export_range(0.0, 10.0, 0.1) var tipped_prompt_delay := 1.5
+## Shelter screen for this level (routes). Leave empty on levels without shelters.
+@export var shelter_screen: ShelterScreen
+## When true, T / Y rights the rover with the robot arm, which costs fuel and takes time.
+## When false (test track) it's a free, instant winch.
+@export var recovery_uses_arm := false
+## F4 switches to this level (the test track and the route point at each other).
+@export_file("*.tscn") var other_level := ""
 
 var state := State.DRIVING
 var distance_m := 0.0
@@ -34,6 +44,15 @@ var _mouse_before_pause := Input.MOUSE_MODE_VISIBLE
 var _warned_at := {}  # SurfaceType -> time of last warning (s)
 var _clock := 0.0
 var _tipped_time := 0.0
+## Legs driven shelter to shelter this run.
+var legs_completed := 0
+## The shelter the current leg set out from (null before the first departure).
+var leg_from: Shelter
+var _leg_clock := 0.0
+var _leg_distance := 0.0
+var _leg_fuel := 0.0
+var _shelter: Shelter  # the one the driver is in
+var _bay_prompted: Shelter
 
 
 func _ready() -> void:
@@ -55,6 +74,8 @@ func _ready() -> void:
 		hud.set_goal(_goals[0])
 	if hud and not intro_prompt.is_empty():
 		hud.show_prompt(intro_prompt, 7.0)
+	if shelter_screen:
+		shelter_screen.leave_pressed.connect(leave_shelter)
 
 
 func _physics_process(delta: float) -> void:
@@ -64,6 +85,7 @@ func _physics_process(delta: float) -> void:
 	if state == State.DRIVING:
 		distance_m += absf(rover.forward_speed) * delta
 		_watch_for_rollover(delta)
+		_watch_shelter_bays()
 	if _empty_timer >= 0.0 and state == State.DRIVING:
 		_empty_timer += delta
 		var stopped := rover.linear_velocity.length() < 0.5
@@ -76,6 +98,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	var viewport := get_viewport()
 	if event.is_action_pressed(&"restart"):
 		restart()
+	elif event.is_action_pressed(&"switch_level") and not other_level.is_empty():
+		switch_level()
+	elif state == State.SHELTER:
+		return  # the shelter screen has the keys
+	elif event.is_action_pressed(&"interact") and state == State.DRIVING and _parked_shelter():
+		enter_shelter(_parked_shelter())
 	elif event.is_action_pressed(&"pause"):
 		match state:
 			State.DRIVING: set_paused(true)
@@ -119,10 +147,109 @@ func can_right_rover() -> bool:
 	return rover.is_tipped() and rover.linear_velocity.length() < 2.0
 
 
-## Winch the rolled rover back onto its wheels (T or Y).
+## Winch the rolled rover back onto its wheels (T or Y). On routes the robot arm does it,
+## for fuel (see recovery_uses_arm).
 func right_rover() -> void:
-	rover.right_itself()
 	_tipped_time = 0.0
+	var arm := rover.get_node_or_null(^"RobotArm") as RobotArm
+	if recovery_uses_arm and arm:
+		var action := arm.recover_action()
+		if not arm.start(action) and hud:
+			hud.show_prompt("The arm can't winch now: %s." % action.get("why", "busy"), 4.0)
+		return
+	rover.right_itself()
+	var condition := rover.get_node_or_null(^"RoverCondition") as RoverCondition
+	if condition:
+		condition.settle()
+
+
+## Get out at a shelter: the world pauses and the shelter screen opens. Arriving at a
+## different shelter from the last one completes a leg.
+func enter_shelter(shelter: Shelter) -> void:
+	if state != State.DRIVING:
+		return
+	state = State.SHELTER
+	_shelter = shelter
+	_freeze(true)
+	var cargo := rover.get_node_or_null(^"Cargo") as Cargo
+	var lines: PackedStringArray = []
+	if leg_from and leg_from != shelter:
+		legs_completed += 1
+		var secs := _clock - _leg_clock
+		lines.append("Leg complete: %s to %s in %d:%02d, %.2f km, %.1f L of fuel used." % [
+			leg_from.label, shelter.label, int(secs) / 60, int(secs) % 60,
+			(distance_m - _leg_distance) / 1000.0, _leg_fuel - _fuel.litres])
+		if cargo:
+			cargo.end_leg()
+		leg_completed.emit(leg_from, shelter)
+	elif leg_from == null:
+		lines.append("You start here. Check the rover, eat, pick your parts and read the map, then drive to the next shelter.")
+	if cargo:
+		var pantry := shelter.unload_pantry(cargo)
+		if not pantry.is_empty():
+			lines.append(pantry)
+	if shelter_screen:
+		shelter_screen.open(shelter, "\n".join(lines))
+
+
+## Back in the rover and out of the door: a new leg starts here.
+func leave_shelter() -> void:
+	if state != State.SHELTER:
+		return
+	if shelter_screen:
+		shelter_screen.close()
+	state = State.DRIVING
+	_freeze(false)
+	leg_from = _shelter
+	_leg_clock = _clock
+	_leg_distance = distance_m
+	_leg_fuel = _fuel.litres
+	_bay_prompted = _shelter
+	var next := _next_shelter(_shelter)
+	if hud and next:
+		hud.set_goal(next)
+		hud.show_prompt("Drive to %s. Tab works the robot arm, V launches the drone." % next.label, 6.0)
+	_shelter = null
+
+
+## Load another level (F4: test track <-> route).
+func switch_level() -> void:
+	if get_tree().paused:
+		_freeze(false)
+	get_tree().change_scene_to_file(other_level)
+
+
+## The shelter whose bay holds the stopped rover, or null.
+func _parked_shelter() -> Shelter:
+	for node in get_tree().get_nodes_in_group(&"shelter"):
+		var s := node as Shelter
+		if s and s.rover_inside() == rover and s.can_leave_rover():
+			return s
+	return null
+
+
+func _watch_shelter_bays() -> void:
+	var s := _parked_shelter()
+	if s and s != _bay_prompted and hud:
+		_bay_prompted = s
+		hud.show_prompt("%s: press F (B on a gamepad) to get out of the rover." % s.label, 6.0)
+	elif s == null and _bay_prompted and _bay_prompted.global_position.distance_to(rover.global_position) > 40.0:
+		_bay_prompted = null  # well clear of it: prompt again on the way back in
+
+
+## Where to head from a shelter: the nearest one not yet visited, else the nearest other one.
+func _next_shelter(from: Shelter) -> Shelter:
+	var best: Shelter
+	var best_score := INF
+	for node in get_tree().get_nodes_in_group(&"shelter"):
+		var s := node as Shelter
+		if s == null or s == from:
+			continue
+		var score := s.global_position.distance_to(from.global_position) + (0.0 if not s.visited else 1e6)
+		if score < best_score:
+			best = s
+			best_score = score
+	return best
 
 
 func _watch_for_rollover(delta: float) -> void:
@@ -132,7 +259,11 @@ func _watch_for_rollover(delta: float) -> void:
 	var before := _tipped_time
 	_tipped_time += delta
 	if hud and before < tipped_prompt_delay and _tipped_time >= tipped_prompt_delay:
-		hud.show_prompt("Rolled over. Press T (or Y on a gamepad) to winch the rover back onto its wheels.", 8.0)
+		var arm := rover.get_node_or_null(^"RobotArm") as RobotArm
+		if recovery_uses_arm and arm:
+			hud.show_prompt("Rolled over. Press T (or Y on a gamepad): the robot arm winches the rover back onto its wheels for %.0f L of fuel." % arm.tuning.recover_fuel_l, 8.0)
+		else:
+			hud.show_prompt("Rolled over. Press T (or Y on a gamepad) to winch the rover back onto its wheels.", 8.0)
 
 
 func restart() -> void:

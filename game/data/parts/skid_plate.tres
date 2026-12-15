@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="PartDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/parts/part_def.gd" id="1_part"]
+
+[resource]
+script = ExtResource("1_part")
+display_name = "Skid plate"
+description = "Armour under the hull: halves knock damage and cuts wear from broken ground. Heavy."
+slot = 2
+mass_kg = 120.0
+damage_scale = 0.5
+chassis_wear_scale = 0.4

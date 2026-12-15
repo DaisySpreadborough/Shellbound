@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3]
+[gd_scene load_steps=33 format=3]
 
 [ext_resource type="Script" path="res://systems/vehicle/rover.gd" id="1_rover"]
 [ext_resource type="Resource" path="res://data/rover.tres" id="2_tuning"]
@@ -7,6 +7,17 @@
 [ext_resource type="Script" path="res://systems/camera/cabin_camera.gd" id="5_camera"]
 [ext_resource type="Script" path="res://systems/wheel/wheel_force_feedback.gd" id="6_ffb"]
 [ext_resource type="Resource" path="res://data/force_feedback.tres" id="7_ffb_tuning"]
+[ext_resource type="Script" path="res://systems/parts/loadout.gd" id="8_loadout"]
+[ext_resource type="Resource" path="res://data/parts/standard_tires.tres" id="9_tires"]
+[ext_resource type="Script" path="res://systems/damage/rover_condition.gd" id="10_condition"]
+[ext_resource type="Resource" path="res://data/condition.tres" id="11_condition_tuning"]
+[ext_resource type="Script" path="res://systems/cargo/cargo.gd" id="12_cargo"]
+[ext_resource type="Resource" path="res://data/cargo.tres" id="13_cargo_tuning"]
+[ext_resource type="Script" path="res://systems/arm/robot_arm.gd" id="14_arm"]
+[ext_resource type="Resource" path="res://data/arm.tres" id="15_arm_tuning"]
+[ext_resource type="Script" path="res://systems/drone/drone_camera.gd" id="16_drone"]
+[ext_resource type="Resource" path="res://data/drone.tres" id="17_drone_tuning"]
+[ext_resource type="Script" path="res://systems/parts/part_def.gd" id="18_part"]
 
 [sub_resource type="BoxShape3D" id="Shape_hull"]
 size = Vector3(2.2, 1.5, 4.6)
@@ -105,6 +116,29 @@ tuning = ExtResource("4_fuel_tuning")
 [node name="WheelForceFeedback" type="Node" parent="."]
 script = ExtResource("6_ffb")
 tuning = ExtResource("7_ffb_tuning")
+
+[node name="Loadout" type="Node" parent="."]
+script = ExtResource("8_loadout")
+start_parts = Array[ExtResource("18_part")]([ExtResource("9_tires")])
+
+[node name="RoverCondition" type="Node" parent="."]
+script = ExtResource("10_condition")
+tuning = ExtResource("11_condition_tuning")
+
+[node name="Cargo" type="Node" parent="."]
+script = ExtResource("12_cargo")
+tuning = ExtResource("13_cargo_tuning")
+
+[node name="RobotArm" type="Node3D" parent="."]
+script = ExtResource("14_arm")
+tuning = ExtResource("15_arm_tuning")
+
+[node name="DroneCamera" type="Camera3D" parent="."]
+fov = 70.0
+near = 0.1
+far = 6000.0
+script = ExtResource("16_drone")
+tuning = ExtResource("17_drone_tuning")
 
 [node name="WheelFrontLeft" type="VehicleWheel3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 0.45, 1.5)

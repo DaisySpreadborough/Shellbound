@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ArmTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/arm/arm_tuning.gd" id="1_arm"]
+
+[resource]
+script = ExtResource("1_arm")
+reach_m = 10.0
+max_speed_mps = 1.0
+salvage_seconds = 4.0
+repair_seconds = 6.0
+kit_repair = 0.35
+recover_seconds = 5.0
+recover_fuel_l = 6.0
+hungry_time_scale = 2.0
