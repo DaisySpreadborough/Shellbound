@@ -1,0 +1,33 @@
+shader_type spatial;
+// Damp tarmac with puddles that mirror the sky and the bollard lights.
+// Puddles are placed in world space, so road pieces line up seamlessly.
+
+#include "res://art/environment/noise.gdshaderinc"
+
+uniform vec3 tar_color : source_color = vec3(0.13, 0.11, 0.14);
+uniform vec3 wet_color : source_color = vec3(0.06, 0.05, 0.07);
+uniform float dry_roughness = 0.62;
+uniform float wet_roughness = 0.04;
+// Fraction of the road covered by standing water.
+uniform float puddle_amount : hint_range(0.0, 1.0) = 0.38;
+uniform float puddle_scale = 0.18;
+
+varying vec3 world_pos;
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	vec2 p = world_pos.xz;
+	float grain = sb_noise(p * 6.0) * 0.5 + sb_noise(p * 23.0) * 0.5;
+	float n = sb_fbm(p * puddle_scale);
+	float puddle = smoothstep(1.0 - puddle_amount, 1.0 - puddle_amount + 0.06, n);
+	// A damp ring around each puddle.
+	float damp = smoothstep(1.0 - puddle_amount - 0.15, 1.0 - puddle_amount, n);
+	vec3 c = tar_color * (0.85 + grain * 0.3);
+	c = mix(c, wet_color, damp * 0.6 + puddle * 0.4);
+	ALBEDO = c;
+	ROUGHNESS = mix(mix(dry_roughness, 0.25, damp), wet_roughness, puddle);
+	SPECULAR = mix(0.5, 0.7, puddle);
+}

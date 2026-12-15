@@ -1,6 +1,7 @@
-[gd_resource type="Resource" script_class="RoverTuning" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="RoverTuning" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://systems/vehicle/rover_tuning.gd" id="1_rover"]
+[ext_resource type="Resource" path="res://data/surfaces/dirt.tres" id="2_dirt"]
 
 [resource]
 script = ExtResource("1_rover")
@@ -27,3 +28,4 @@ suspension_max_force = 12000.0
 damping_compression = 1.6
 damping_relaxation = 2.2
 roll_influence = 0.15
+default_surface = ExtResource("2_dirt")

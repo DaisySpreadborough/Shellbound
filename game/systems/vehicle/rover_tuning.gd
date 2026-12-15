@@ -38,7 +38,10 @@ extends Resource
 @export_range(1.0, 4.0, 0.05) var stick_curve: float = 1.8
 
 @export_group("Wheels")
+## Tire grip on the surface the car was tuned on. Surfaces multiply this.
 @export_range(0.1, 10.0, 0.05) var wheel_friction_slip: float = 2.6
+## Surface used for ground that has no "surface" metadata.
+@export var default_surface: SurfaceType
 @export_range(1.0, 200.0, 0.5) var suspension_stiffness: float = 45.0
 @export_range(0.01, 1.0, 0.01, "suffix:m") var suspension_travel: float = 0.25
 ## Strongest push one wheel's spring can give; must exceed a quarter of the car's weight.
