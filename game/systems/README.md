@@ -16,6 +16,7 @@ One folder per system from the development plan. Phases 1 and 2 have:
 | `arm/` | 9. Robot arm | `RobotArm` (salvage, repair with a kit, winch free for fuel), `ArmPanel` (Tab menu), `SalvageCrate`, `ArmTuning` |
 | `shelters/` | 10. Shelters | `Shelter` (drive-in garage with a bay, built by `RoadNetwork`), `ShelterScreen` (eat, repair, swap parts, map) |
 | `drone/` | 11. Drone camera | `DroneCamera` (V: short third-person flight for fuel), `DroneTuning` |
+| `effects/` | (placeholder sound and effects) | `RoverEffects` (engine, road noise, wind, tyre squeal, knocks; tyre dust and spray, air motes, cabin camera shake; M mutes), `PlaceholderSounds` (the loops, generated in code), `EffectsTuning` (`data/effects.tres`). Per-ground sound and dust are on each `SurfaceType` |
 | `boot/` | (startup) | `ClassCacheCheck` autoload: stops with a clear message if Godot's class_name cache is stale after a pull |
 | `wheel/` | 2. Cabin camera and controls | Racing wheels: `WheelManager` autoload, `WheelProfile`, `WheelForceFeedback`, `WheelSetup` (F1) |
 
