@@ -27,6 +27,9 @@ var _base: Node3D
 var _boom: Node3D
 var _target := Vector3.ZERO  # world point the arm reaches for
 
+## The base's turn when the arm is folded away: boom pointing to the rear.
+const STOWED_YAW := PI
+
 
 func _ready() -> void:
 	if tuning == null:
@@ -177,7 +180,9 @@ func _build_rig() -> void:
 	joint_mat.emission_enabled = true
 	joint_mat.emission = Color("f4a259")
 	joint_mat.emission_energy_multiplier = 0.6
-	position = Vector3(-0.55, 2.02, -1.3)
+	# On the cab roof, above the driver's head: it stows folded back along the roof so
+	# nothing hangs over the windscreen.
+	position = Vector3(-0.55, 2.2, 0.35)
 	_base = Node3D.new()
 	add_child(_base)
 	var base_mesh := CylinderMesh.new()
@@ -205,12 +210,13 @@ func _build_rig() -> void:
 	cv.mesh = claw
 	cv.position.z = 2.6
 	_boom.add_child(cv)
-	# Folded: lying along the roof, pointing forward.
+	# Folded: lying along the roof, pointing back.
+	_base.rotation.y = STOWED_YAW
 	_boom.rotation.x = 0.0
 
 
 func _animate(delta: float) -> void:
-	var yaw := 0.0
+	var yaw := STOWED_YAW
 	var pitch := 0.0
 	if busy:
 		var local := to_local(_target)

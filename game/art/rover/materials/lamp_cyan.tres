@@ -1,0 +1,9 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "lamp_cyan"
+albedo_color = Color(0.2988, 0.5082, 0.5646, 1)
+roughness = 0.35
+emission_enabled = true
+emission = Color(0.498, 0.847, 0.941, 1)
+emission_energy_multiplier = 1.8

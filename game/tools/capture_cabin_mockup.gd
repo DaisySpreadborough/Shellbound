@@ -1,6 +1,6 @@
 extends SceneTree
 ## Renders the V1 cabin look-development mockup (tools/mockups/cabin_mockup.gd) inside
-## the real route level: the old box interior and the HUD are hidden, the rover sits on
+## the real route level: the real cabin and the HUD are hidden, the rover sits on
 ## the road toward the tower, and three views are saved. Needs a real renderer:
 ##   godot --path game --script res://tools/capture_cabin_mockup.gd -- <out_dir> [quality]
 
@@ -29,8 +29,8 @@ func _run() -> void:
 	flow.leave_shelter()
 	await _frames(10)
 	level.get_node("Hud").visible = false
-	rover.get_node("Body/Interior").visible = false
-	rover.get_node("Body/CabinShell").visible = false
+	# The real cabin (systems/cabin/) replaced the old box interior; hide it for the mockup.
+	rover.get_node("Body/Cabin").visible = false
 	# The stowed arm's claw pokes over the windscreen header; tucked away for the mockup.
 	rover.get_node("RobotArm").visible = false
 	rover.add_child(CabinMockupScript.new())

@@ -1,0 +1,9 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "lamp_lavender"
+albedo_color = Color(0.435, 0.3294, 0.6, 1)
+roughness = 0.35
+emission_enabled = true
+emission = Color(0.725, 0.549, 1, 1)
+emission_energy_multiplier = 1.8
