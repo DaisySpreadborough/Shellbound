@@ -15,6 +15,11 @@ that can call you home.
 2. In the Godot Project Manager choose **Import**, and pick `game/project.godot` from this repo.
 3. Press **F5** (or the Play button). The first open takes a moment while Godot imports files.
 
+After pulling new code, open the project in the editor once before playing (or run
+`godot --path game --import`). Godot only learns about new scripts when it rescans the
+project; until then they fail to load, and the rover won't respond to any controls. The
+game checks for this at startup and tells you if a rescan is needed.
+
 You start on the flat test track: posts every 100 m along the straight ahead, a cone ring
 off to the right for cornering, and a rough patch and a ramp off to the left.
 
