@@ -19,6 +19,8 @@ extends Node3D
 @export var bollard_offset_m := 5.2
 @export var road_end_m := 1600.0
 @export var bollard_light_color := Color("ffa64d")
+## The test track's straight has bollards; routes light their own roads (RoadNetwork).
+@export var build_bollards := true
 
 const DARK_METAL := Color("2b2330")
 const TOWER_METAL := Color("3a3046")
@@ -31,7 +33,8 @@ func _ready() -> void:
 	_build_hills()
 	_build_tower()
 	_sync_sky()
-	_build_bollards()
+	if build_bollards:
+		_build_bollards()
 	_build_mist()
 	VisualQuality.changed.connect(_on_quality_changed)
 	_on_quality_changed(VisualQuality.current())

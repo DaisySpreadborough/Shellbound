@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="PartDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/parts/part_def.gd" id="1_part"]
+
+[resource]
+script = ExtResource("1_part")
+display_name = "Studded ice tires"
+description = "Steel studs: more than twice the grip on ice, a little less on tarmac, and they wear fast on it."
+slot = 0
+mass_kg = 15.0
+grip_paved = 0.92
+grip_ice = 2.3
+paved_wear_scale = 3.0

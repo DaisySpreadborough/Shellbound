@@ -1,0 +1,151 @@
+[gd_resource type="Resource" script_class="RouteLayout" load_steps=30 format=3]
+
+[ext_resource type="Script" path="res://systems/roads/route_layout.gd" id="1_layout"]
+[ext_resource type="Script" path="res://systems/roads/route_stop.gd" id="2_stop"]
+[ext_resource type="Script" path="res://systems/roads/road_span.gd" id="3_span"]
+[ext_resource type="Script" path="res://systems/parts/part_def.gd" id="8_part"]
+[ext_resource type="Resource" path="res://data/parts/rough_country_tires.tres" id="4_rough_country_tires"]
+[ext_resource type="Resource" path="res://data/parts/studded_tires.tres" id="5_studded_tires"]
+[ext_resource type="Resource" path="res://data/parts/lean_injector.tres" id="6_lean_injector"]
+[ext_resource type="Resource" path="res://data/parts/skid_plate.tres" id="7_skid_plate"]
+
+[sub_resource type="Resource" id="stop_shelter_a"]
+script = ExtResource("2_stop")
+id = &"shelter_a"
+kind = 2
+label = "Shelter 7"
+position = Vector2(150, -1450)
+stock_parts = Array[ExtResource("8_part")]([ExtResource("4_rough_country_tires"), ExtResource("5_studded_tires"), ExtResource("6_lean_injector")])
+pantry_rations = 2
+pantry_repair_kits = 1
+
+[sub_resource type="Resource" id="stop_bend_south"]
+script = ExtResource("2_stop")
+id = &"bend_south"
+kind = 0
+position = Vector2(150, -950)
+
+[sub_resource type="Resource" id="stop_fork"]
+script = ExtResource("2_stop")
+id = &"fork"
+kind = 1
+label = "Fork"
+position = Vector2(0, -520)
+sign_text = "SHELTER 12\n< left: short, icy\nright: long, dry >"
+
+[sub_resource type="Resource" id="stop_ice_bend"]
+script = ExtResource("2_stop")
+id = &"ice_bend"
+kind = 0
+position = Vector2(330, -120)
+
+[sub_resource type="Resource" id="stop_dry_bend_1"]
+script = ExtResource("2_stop")
+id = &"dry_bend_1"
+kind = 0
+position = Vector2(-450, -250)
+
+[sub_resource type="Resource" id="stop_dry_bend_2"]
+script = ExtResource("2_stop")
+id = &"dry_bend_2"
+kind = 0
+position = Vector2(-420, 250)
+
+[sub_resource type="Resource" id="stop_merge"]
+script = ExtResource("2_stop")
+id = &"merge"
+kind = 1
+label = "Merge"
+position = Vector2(150, 330)
+
+[sub_resource type="Resource" id="stop_collapse_south"]
+script = ExtResource("2_stop")
+id = &"collapse_south"
+kind = 0
+position = Vector2(100, 750)
+
+[sub_resource type="Resource" id="stop_collapse_north"]
+script = ExtResource("2_stop")
+id = &"collapse_north"
+kind = 0
+position = Vector2(0, 1150)
+
+[sub_resource type="Resource" id="stop_yard"]
+script = ExtResource("2_stop")
+id = &"yard"
+kind = 3
+label = "Container yard"
+position = Vector2(380, 900)
+fuel_l = 18.0
+rations = 1
+repair_kits = 1
+parts = Array[ExtResource("8_part")]([ExtResource("7_skid_plate")])
+rough_radius_m = 70.0
+
+[sub_resource type="Resource" id="stop_shelter_b"]
+script = ExtResource("2_stop")
+id = &"shelter_b"
+kind = 2
+label = "Shelter 12"
+position = Vector2(100, 1450)
+pantry_rations = 1
+
+[sub_resource type="Resource" id="span_0"]
+script = ExtResource("3_span")
+from = &"shelter_a"
+to = &"bend_south"
+
+[sub_resource type="Resource" id="span_1"]
+script = ExtResource("3_span")
+from = &"bend_south"
+to = &"fork"
+
+[sub_resource type="Resource" id="span_2"]
+script = ExtResource("3_span")
+from = &"fork"
+to = &"ice_bend"
+ice_from = 0.45
+ice_to = 0.75
+
+[sub_resource type="Resource" id="span_3"]
+script = ExtResource("3_span")
+from = &"ice_bend"
+to = &"merge"
+
+[sub_resource type="Resource" id="span_4"]
+script = ExtResource("3_span")
+from = &"fork"
+to = &"dry_bend_1"
+
+[sub_resource type="Resource" id="span_5"]
+script = ExtResource("3_span")
+from = &"dry_bend_1"
+to = &"dry_bend_2"
+
+[sub_resource type="Resource" id="span_6"]
+script = ExtResource("3_span")
+from = &"dry_bend_2"
+to = &"merge"
+
+[sub_resource type="Resource" id="span_7"]
+script = ExtResource("3_span")
+from = &"merge"
+to = &"collapse_south"
+
+[sub_resource type="Resource" id="span_8"]
+script = ExtResource("3_span")
+from = &"collapse_south"
+to = &"collapse_north"
+broken_from = 0.35
+broken_to = 0.55
+
+[sub_resource type="Resource" id="span_9"]
+script = ExtResource("3_span")
+from = &"collapse_north"
+to = &"shelter_b"
+
+[resource]
+script = ExtResource("1_layout")
+stops = Array[ExtResource("2_stop")]([SubResource("stop_shelter_a"), SubResource("stop_bend_south"), SubResource("stop_fork"), SubResource("stop_ice_bend"), SubResource("stop_dry_bend_1"), SubResource("stop_dry_bend_2"), SubResource("stop_merge"), SubResource("stop_collapse_south"), SubResource("stop_collapse_north"), SubResource("stop_yard"), SubResource("stop_shelter_b")])
+spans = Array[ExtResource("3_span")]([SubResource("span_0"), SubResource("span_1"), SubResource("span_2"), SubResource("span_3"), SubResource("span_4"), SubResource("span_5"), SubResource("span_6"), SubResource("span_7"), SubResource("span_8"), SubResource("span_9")])
+road_width_m = 7.0

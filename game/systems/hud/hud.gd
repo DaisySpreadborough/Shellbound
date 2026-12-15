@@ -30,7 +30,15 @@ const SHORT := Color("ff7a59")  ## range will not reach the goal
 @onready var _wheel: Label = %WheelStatus
 
 var _fuel: FuelTank
-var _goal: GoalZone
+## What the goal readout points at: a GoalZone, a Shelter, anything with a `label`.
+var _goal: Node3D
+var _condition: RoverCondition
+var _cargo: Cargo
+var _drone: DroneCamera
+var _upkeep: Label  # tires / chassis / engine
+var _supplies: Label  # food, kits
+var _drone_label: Label
+var arm_panel: ArmPanel
 var _blink_time := 0.0
 var _prompt_left := 0.0
 
@@ -56,10 +64,25 @@ func bind(target: Rover) -> void:
 	_gauge.low_fraction = _fuel.tuning.low_fraction
 	_fuel.changed.connect(_on_fuel_changed)
 	_on_fuel_changed(_fuel.litres, _fuel.tuning.capacity_l)
+	_condition = rover.get_node_or_null(^"RoverCondition")
+	_cargo = rover.get_node_or_null(^"Cargo")
+	_drone = rover.get_node_or_null(^"DroneCamera")
+	_build_upkeep_panel()
+	var arm := rover.get_node_or_null(^"RobotArm") as RobotArm
+	if arm and arm_panel == null:
+		arm_panel = ArmPanel.new()
+		arm_panel.name = "ArmPanel"
+		add_child(arm_panel)
+		arm_panel.setup(arm)
+		arm_panel.message.connect(show_prompt.bind(5.0))
+	if _drone:
+		_drone.refused.connect(show_prompt.bind(4.0))
+	if _condition:
+		_condition.damaged.connect(_on_damaged)
 
 
-## Point the goal readout at a beacon (null hides it).
-func set_goal(goal: GoalZone) -> void:
+## Point the goal readout at a beacon or shelter (null hides it).
+func set_goal(goal: Node3D) -> void:
 	_goal = goal
 	_goal_label.visible = goal != null
 
@@ -106,6 +129,7 @@ func _process(delta: float) -> void:
 	_update_prompt(delta)
 	if rover == null:
 		return
+	_update_upkeep()
 	_speed.text = "%d km/h" % roundi(absf(rover.forward_speed) * 3.6)
 	var range_m := _fuel.range_m()
 	_range.text = "range ~%.1f km" % (range_m / 1000.0)
@@ -143,11 +167,80 @@ func _process(delta: float) -> void:
 			where = "to the left"
 		elif angle < -30.0:
 			where = "to the right"
-		_goal_label.text = "%s %.2f km %s" % [_goal.label, dist / 1000.0, where]
+		_goal_label.text = "%s %.2f km %s" % [_goal.get(&"label"), dist / 1000.0, where]
 		# Warn on the range readout when the tank will not reach the goal at this economy.
 		var short := range_m < dist
 		_range.add_theme_color_override(&"font_color", SHORT if short else AMBER)
 		_goal_label.add_theme_color_override(&"font_color", SHORT if short else LAVENDER)
+
+
+## Tires, chassis and engine health; food and kits; the drone's flight time.
+func _update_upkeep() -> void:
+	if _upkeep and _condition:
+		var parts: PackedStringArray = []
+		var worst := 1.0
+		for p in RoverCondition.Part.values():
+			var h := _condition.health(p)
+			var mark := "!" if _condition.is_hurting(p) else ""
+			parts.append("%s %d%%%s" % [RoverCondition.PART_NAMES[p].to_upper(), roundi(h * 100.0), mark])
+			worst = minf(worst, h)
+		var leak := _condition.leak_lps() > 0.0
+		_upkeep.text = "  ".join(parts) + ("\nFUEL LEAK" if leak else "")
+		var c := LAVENDER
+		if worst < 0.5:
+			c = AMBER
+		if worst < 0.3 or leak:
+			c = SHORT if fmod(_blink_time, 0.8) < 0.5 else SHORT.darkened(0.4)
+		_upkeep.add_theme_color_override(&"font_color", c)
+	if _supplies and _cargo:
+		_supplies.text = "FOOD %d · %s   KITS %d   ·   Tab arm · V drone" % [
+			_cargo.rations, "fed" if _cargo.fed else "hungry", _cargo.repair_kits]
+	if _drone_label and _drone:
+		_drone_label.visible = _drone.flying
+		if _drone.flying:
+			_drone_label.text = "DRONE  %d s  (V to land)" % ceili(_drone.time_left)
+
+
+func _build_upkeep_panel() -> void:
+	if _condition == null and _cargo == null:
+		return
+	var box := VBoxContainer.new()
+	box.name = "Upkeep"
+	box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	box.offset_left = 26.0
+	box.offset_top = -322.0
+	box.offset_right = 626.0
+	box.offset_bottom = -272.0
+	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	add_child(box)
+	_upkeep = Label.new()
+	_upkeep.add_theme_font_size_override(&"font_size", 15)
+	box.add_child(_upkeep)
+	_supplies = Label.new()
+	_supplies.add_theme_font_size_override(&"font_size", 13)
+	_supplies.add_theme_color_override(&"font_color", Color(1, 1, 1, 0.65))
+	box.add_child(_supplies)
+	_drone_label = Label.new()
+	_drone_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_drone_label.offset_left = -200.0
+	_drone_label.offset_right = 200.0
+	_drone_label.offset_top = 112.0
+	_drone_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_drone_label.add_theme_font_size_override(&"font_size", 18)
+	_drone_label.add_theme_color_override(&"font_color", Color("7fd8f0"))
+	_drone_label.hide()
+	add_child(_drone_label)
+
+
+func _on_damaged(part: RoverCondition.Part, health: float) -> void:
+	var name: String = RoverCondition.PART_NAMES[part]
+	var effect := ""
+	if _condition.is_hurting(part):
+		match part:
+			RoverCondition.Part.TIRES: effect = ": worn, less grip"
+			RoverCondition.Part.CHASSIS: effect = ": the tank is leaking"
+			RoverCondition.Part.ENGINE: effect = ": losing power"
+	show_prompt("%s %d%%%s. The arm can patch it with a repair kit (Tab)." % [name, roundi(health * 100.0), effect], 5.0)
 
 
 func _update_prompt(delta: float) -> void:

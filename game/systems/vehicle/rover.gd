@@ -33,6 +33,18 @@ var cargo_kg := 0.0:
 		if tuning:
 			mass = tuning.mass_kg + cargo_kg
 
+## Named loads that add up into cargo_kg (cargo hold, fitted parts). See set_load().
+var _loads := {}
+
+## Other systems scale the tires and engine through these. At their defaults the rover
+## drives exactly as tuned. grip_modifier takes a SurfaceType and returns a grip multiplier
+## (fitted tires, tire wear); power_scale multiplies engine force (engine damage).
+var grip_modifier: Callable
+var power_scale := 1.0
+## While true the rover ignores driving input and holds the handbrake (robot arm at work,
+## shelter screen open).
+var parked := false
+
 ## The surface under most of the grounded wheels. Keeps the last one while airborne.
 var surface: SurfaceType
 ## Average grip multiplier of the grounded wheels' surfaces (1 = as tuned).
@@ -103,6 +115,11 @@ func _physics_process(delta: float) -> void:
 	var steer_input: float = input.steer
 	var handbrake: bool = input.handbrake
 
+	if parked:
+		accel = 0.0
+		reverse = 0.0
+		steer_input = 0.0
+		handbrake = true
 	forward_speed = linear_velocity.dot(global_basis.z)
 	_update_surfaces()
 	var speed_fraction := clampf(absf(forward_speed) / tuning.top_speed_mps, 0.0, 1.0)
@@ -129,14 +146,14 @@ func _physics_process(delta: float) -> void:
 			else:
 				throttle = accel
 				var crawl := tuning.crawl_force * clampf(1.0 - absf(forward_speed) / tuning.crawl_speed_mps, 0.0, 1.0)
-				force = accel * (tuning.engine_force * (1.0 - speed_fraction * speed_fraction) + crawl)
+				force = accel * (tuning.engine_force * (1.0 - speed_fraction * speed_fraction) + crawl) * power_scale
 		elif reverse > 0.0:
 			if forward_speed > 0.5:
 				brake_amount = tuning.brake_force * reverse
 			else:
 				throttle = reverse
 				var crawl := tuning.crawl_force * clampf(1.0 - absf(forward_speed) / tuning.crawl_speed_mps, 0.0, 1.0)
-				force = -reverse * (tuning.reverse_force + crawl)
+				force = -reverse * (tuning.reverse_force + crawl) * power_scale
 	elif accel > 0.0 or reverse > 0.0:
 		brake_amount = tuning.brake_force * maxf(accel, reverse)
 
@@ -244,6 +261,15 @@ func tire_state(wheel: VehicleWheel3D) -> Tire:
 	return _tire.get(wheel, Tire.GRIP)
 
 
+## Set one named share of the carried weight (e.g. &"cargo", &"parts"); cargo_kg is their sum.
+func set_load(key: StringName, kg: float) -> void:
+	_loads[key] = kg
+	var total := 0.0
+	for v: float in _loads.values():
+		total += v
+	cargo_kg = total
+
+
 ## True when the rover is on its side or roof.
 func is_tipped() -> bool:
 	return global_basis.y.y < TIPPED_UP_Y
@@ -321,9 +347,12 @@ func _update_surfaces() -> void:
 		if s == null:
 			continue
 		grounded_wheels += 1
-		_wheel_grip[wheel] = s.grip
+		var g := s.grip
+		if grip_modifier.is_valid():
+			g *= grip_modifier.call(s)
+		_wheel_grip[wheel] = g
 		counts[s] = counts.get(s, 0) + 1
-		grip_sum += s.grip
+		grip_sum += g
 		fuel_sum += s.fuel_factor
 		rumble_sum += s.rumble
 		drag += s.rolling_resistance

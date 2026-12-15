@@ -8,12 +8,19 @@ extends Resource
 ## "dirt"), so 1.0 grip and 1.0 fuel_factor mean "as tuned".
 
 @export var display_name := "Dirt"
+## What kind of ground this is, for tires that suit some ground better than others.
+enum Kind { PAVED, LOOSE, ICE }
+@export var kind := Kind.LOOSE
 ## Multiplies the tires' grip (wheel_friction_slip). Ice is far below 1.
 @export_range(0.05, 2.0, 0.01) var grip := 1.0
 ## Extra drag from soft or broken ground, as a fraction of the rover's weight.
 @export_range(0.0, 0.3, 0.001) var rolling_resistance := 0.0
 ## Multiplies the fuel burned by throttle and speed (not idle) on this surface.
 @export_range(0.1, 4.0, 0.01) var fuel_factor := 1.0
+## Tire wear per kilometre, relative to dirt (1.0). See game/data/condition.tres.
+@export_range(0.0, 10.0, 0.05) var tire_wear := 1.0
+## Chassis wear per kilometre from shaking over broken ground. 0 on smooth ground.
+@export_range(0.0, 10.0, 0.05) var chassis_wear := 0.0
 ## Extra road rumble sent to a force feedback wheel at speed, 0..1.
 @export_range(0.0, 1.0, 0.01) var rumble := 0.0
 ## Show a cabin prompt the first time the rover drives onto this surface in a while.

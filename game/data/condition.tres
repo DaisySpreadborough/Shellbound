@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="ConditionTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/damage/condition_tuning.gd" id="1_cond"]
+
+[resource]
+script = ExtResource("1_cond")
+tire_wear_per_km = 0.03
+slip_wear_per_s = 0.0015
+tires_worn_below = 0.5
+bald_grip = 0.7
+chassis_wear_per_km = 0.08
+impact_threshold_mps = 2.5
+impact_damage_per_mps = 0.02
+engine_impact_share = 0.5
+chassis_leaks_below = 0.3
+leak_lps_at_zero = 0.03
+engine_weak_below = 0.4
+wrecked_power = 0.55
+wrecked_burn = 1.3

@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="DroneTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/drone/drone_tuning.gd" id="1_drone"]
+
+[resource]
+script = ExtResource("1_drone")
+fuel_cost_l = 0.8
+flight_seconds = 12.0
+height_m = 22.0
+distance_m = 20.0
+climb_seconds = 1.5
+orbit_speed_deg = 90.0
