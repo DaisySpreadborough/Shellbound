@@ -1,4 +1,4 @@
-[gd_scene load_steps=33 format=3]
+[gd_scene load_steps=35 format=3]
 
 [ext_resource type="Script" path="res://systems/vehicle/rover.gd" id="1_rover"]
 [ext_resource type="Resource" path="res://data/rover.tres" id="2_tuning"]
@@ -18,6 +18,8 @@
 [ext_resource type="Script" path="res://systems/drone/drone_camera.gd" id="16_drone"]
 [ext_resource type="Resource" path="res://data/drone.tres" id="17_drone_tuning"]
 [ext_resource type="Script" path="res://systems/parts/part_def.gd" id="18_part"]
+[ext_resource type="Script" path="res://systems/effects/rover_effects.gd" id="19_effects"]
+[ext_resource type="Resource" path="res://data/effects.tres" id="20_effects_tuning"]
 
 [sub_resource type="BoxShape3D" id="Shape_hull"]
 size = Vector3(2.2, 1.5, 4.6)
@@ -139,6 +141,10 @@ near = 0.1
 far = 6000.0
 script = ExtResource("16_drone")
 tuning = ExtResource("17_drone_tuning")
+
+[node name="RoverEffects" type="Node3D" parent="."]
+script = ExtResource("19_effects")
+tuning = ExtResource("20_effects_tuning")
 
 [node name="WheelFrontLeft" type="VehicleWheel3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 0.45, 1.5)

@@ -23,6 +23,14 @@ enum Kind { PAVED, LOOSE, ICE }
 @export_range(0.0, 10.0, 0.05) var chassis_wear := 0.0
 ## Extra road rumble sent to a force feedback wheel at speed, 0..1.
 @export_range(0.0, 1.0, 0.01) var rumble := 0.0
+## Placeholder sound and dust (see systems/effects/). Loudness of the low tyre roar,
+## of the gravel crackle / tyre hiss, and of tyre squeal when a wheel slips, 1 = dirt.
+@export_range(0.0, 3.0, 0.05) var sound_hum := 1.0
+@export_range(0.0, 3.0, 0.05) var sound_grit := 1.0
+@export_range(0.0, 3.0, 0.05) var sound_skid := 0.4
+## How much dust (or spray, or ice powder) the tyres throw, 0..1, and its colour.
+@export_range(0.0, 1.0, 0.01) var dust := 0.6
+@export var dust_color := Color(0.62, 0.54, 0.48, 0.35)
 ## Show a cabin prompt the first time the rover drives onto this surface in a while.
 @export var warn_on_enter := false
 @export_multiline var warning := ""

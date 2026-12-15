@@ -50,6 +50,7 @@ to pull away and brake gently; locked wheels don't steer. If the rover rolls ove
 | Jump to next test spot | F2 | Back |
 | Right a rolled rover | T | Y (north button) |
 | Wheel setup | F1 | |
+| Mute sound | M | |
 
 Racing wheels (a Logitech G27 or any other) work too, with force feedback. Plug the wheel in
 before starting the game, then press F1 once to set it up. See
@@ -92,6 +93,14 @@ godot --headless --path game --script res://tests/terrain_test.gd
 
 This drives the rover up the rocky hill road and the three ramps and checks it climbs them
 without rolling over.
+
+```
+godot --headless --path game --script res://tests/effects_test.gd
+```
+
+This checks the placeholder sound and effects: the generated loops, engine revs and gear
+shifts, road noise, wind, tyre squeal, dust, the thud and camera jolt on a hard landing,
+and that pause holds the sound and M mutes it.
 
 ```
 godot --headless --path game --script res://tests/handling_test.gd

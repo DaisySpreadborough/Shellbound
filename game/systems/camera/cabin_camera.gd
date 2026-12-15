@@ -19,15 +19,25 @@ extends Camera3D
 ## How quickly the head turns into and out of a glance (per second).
 @export_range(1.0, 40.0, 0.5) var glance_rate := 10.0
 
+## Set every frame by RoverEffects: a small head shake (pitch, yaw, roll in degrees, and a
+## position nudge in metres) and extra field of view at speed. Zero means a steady view.
+var shake_deg := Vector3.ZERO
+var shake_offset := Vector3.ZERO
+var fov_boost := 0.0
+
 var _yaw := 0.0
 var _glance := 0.0
 var _pitch := 0.0
 var _idle := 0.0
 var _rest_basis: Basis
+var _rest_position: Vector3
+var _rest_fov: float
 
 
 func _ready() -> void:
 	_rest_basis = transform.basis
+	_rest_position = transform.origin
+	_rest_fov = fov
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -64,7 +74,10 @@ func _process(delta: float) -> void:
 	var yaw := clampf(_yaw + _glance, -max_yaw_deg, max_yaw_deg)
 	transform.basis = _rest_basis \
 		* Basis(Vector3.UP, deg_to_rad(yaw)) \
-		* Basis(Vector3.RIGHT, deg_to_rad(_pitch))
+		* Basis(Vector3.RIGHT, deg_to_rad(_pitch)) \
+		* Basis.from_euler(shake_deg * (PI / 180.0))
+	transform.origin = _rest_position + _rest_basis * shake_offset
+	fov = _rest_fov + fov_boost
 
 
 func _clamp() -> void:
