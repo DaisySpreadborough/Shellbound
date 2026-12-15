@@ -9,6 +9,7 @@ One folder per system from the development plan. Phase 1 has:
 | `fuel/` | 3. Fuel and range | `FuelTank` (burn by throttle, surface and cargo; refuel, spend, range estimate), `FuelTuning` |
 | `hud/` | 4. HUD and game flow | `Hud` (gauge, range, traction lamp, goal distance, prompts, pause, end screens), `GameFlow` (pause, win, lose, restart), `GoalZone` (beacon the rover drives into) |
 | `visuals/` | Visual pipeline (V0) | `VisualQuality` autoload (Low/Medium/High, F3 cycles, saved to `user://settings.cfg`), `QualityPreset` (presets in `data/quality/`) |
+| `boot/` | (startup) | `ClassCacheCheck` autoload: stops with a clear message if Godot's class_name cache is stale after a pull |
 | `wheel/` | 2. Cabin camera and controls | Racing wheels: `WheelManager` autoload, `WheelProfile`, `WheelForceFeedback`, `WheelSetup` (F1) |
 
 Rules of thumb:
