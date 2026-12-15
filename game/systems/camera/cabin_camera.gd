@@ -24,6 +24,11 @@ extends Camera3D
 var shake_deg := Vector3.ZERO
 var shake_offset := Vector3.ZERO
 var fov_boost := 0.0
+## Set by RoverEffects: the visual lean of the rover's body (the cabin moves with it) and
+## the driver's head swaying in corners (roll, then sideways and fore-aft slide).
+var body_lean := Transform3D.IDENTITY
+var head_sway_deg := Vector3.ZERO
+var head_slide := Vector3.ZERO
 
 var _yaw := 0.0
 var _glance := 0.0
@@ -72,11 +77,14 @@ func _process(delta: float) -> void:
 	var glance_target := Input.get_axis(&"glance_right", &"glance_left") * glance_deg
 	_glance = lerpf(_glance, glance_target, 1.0 - exp(-glance_rate * delta))
 	var yaw := clampf(_yaw + _glance, -max_yaw_deg, max_yaw_deg)
-	transform.basis = _rest_basis \
+	# Head sway is in the rover's frame (before the look), so it tilts the horizon the same
+	# way whichever direction the driver is looking.
+	var head := Basis.from_euler(head_sway_deg * (PI / 180.0))
+	var look := head * _rest_basis \
 		* Basis(Vector3.UP, deg_to_rad(yaw)) \
 		* Basis(Vector3.RIGHT, deg_to_rad(_pitch)) \
 		* Basis.from_euler(shake_deg * (PI / 180.0))
-	transform.origin = _rest_position + _rest_basis * shake_offset
+	transform = body_lean * Transform3D(look, _rest_position + head_slide + _rest_basis * shake_offset)
 	fov = _rest_fov + fov_boost
 
 

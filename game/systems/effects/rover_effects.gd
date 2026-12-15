@@ -6,7 +6,8 @@ extends Node3D
 ## road noise (low roar plus gravel crackle / tyre hiss, set per ground type), wind that
 ## grows with speed, tyre squeal when a wheel slips, and a thud on hard knocks.
 ## Visuals: dust, spray or ice powder from each tyre, motes in the air that streak past at
-## speed, cabin camera shake, and a touch more field of view at speed.
+## speed, cabin camera shake, a touch more field of view at speed, and the body leaning
+## on its springs in corners and under braking (visual only: the physics body stays put).
 ##
 ## The sounds are generated in code (PlaceholderSounds). Drop a recorded loop into any of
 ## the exported streams to replace one. M mutes all game sound.
@@ -34,6 +35,13 @@ var dust_level := 0.0
 var shake_amount := 0.0
 ## Knocks heard since the rover spawned.
 var impacts := 0
+## The body's visual lean, degrees: x pitch (+ nose down), z roll (+ left side up).
+var body_lean_deg := Vector3.ZERO
+
+var _lean_rate := Vector3.ZERO
+var _g_force := Vector3.ZERO  # smoothed acceleration in the rover's frame, in g
+## Nodes that lean with the body, and their transforms at rest.
+var _leaning := {}
 
 var _rover: Rover
 var _camera: CabinCamera
@@ -79,6 +87,10 @@ func _ready() -> void:
 			_dust[child] = _make_dust(dust_mesh, "Dust" + child.name.trim_prefix("Wheel"))
 			_last_lengths[child] = child.wheel_rest_length
 	_motes = _make_motes()
+	for path in [^"Body", ^"RobotArm"]:
+		var n := _rover.get_node_or_null(path) as Node3D
+		if n:
+			_leaning[n] = n.transform
 
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS) == OK:
@@ -110,6 +122,7 @@ func _physics_process(delta: float) -> void:
 	# Knocks: a sudden change in the body's velocity (landing a jump, hitting something).
 	var accel := (_rover.linear_velocity - _last_velocity) / maxf(delta, 0.0001)
 	_last_velocity = _rover.linear_velocity
+	_update_body_lean(delta, accel)
 	_impact_cooldown = maxf(_impact_cooldown - delta, 0.0)
 	if accel.length() > tuning.impact_threshold and _impact_cooldown <= 0.0:
 		var strength := clampf(accel.length() / (tuning.impact_threshold * 3.0), 0.3, 1.0)
@@ -161,6 +174,7 @@ func _process(delta: float) -> void:
 	levels.skid = lerpf(levels.skid, squeal * surface.sound_skid, t)
 	_set_layer(&"skid", levels.skid, tuning.skid_db, 0.92 + 0.15 * speed_frac + 0.05 * sin(_time * 7.0))
 
+	_apply_body_lean()
 	_update_dust(speed)
 	_update_motes(speed_frac)
 	_update_camera(delta, speed_frac)
@@ -193,6 +207,41 @@ func _update_engine(delta: float, speed_frac: float) -> void:
 	var pitch := maxf(engine_rpm / 60.0 * 2.0 / PlaceholderSounds.ENGINE_BASE_HZ, 0.05)
 	_set_layer(&"engine_idle", levels.engine * (1.0 - _load * 0.7), tuning.engine_db, pitch)
 	_set_layer(&"engine_load", levels.engine * _load, tuning.engine_db, pitch)
+
+
+## The body leans away from the turn and pitches against acceleration, on a soft spring
+## that overshoots a little, like a tall vehicle on long-travel suspension.
+func _update_body_lean(delta: float, accel: Vector3) -> void:
+	var b := _rover.global_basis
+	var g := Vector3(accel.dot(b.x), accel.dot(b.y), accel.dot(b.z)) / 9.8
+	# Knocks and landings are far above any cornering force; don't let them fling the body.
+	g = g.clamp(Vector3(-1.5, -1.5, -1.5), Vector3(1.5, 1.5, 1.5))
+	if _rover.grounded_wheels == 0:
+		g = Vector3.ZERO
+	_g_force = _g_force.lerp(g, 1.0 - exp(-20.0 * delta))
+	var limit := tuning.body_max_lean_deg
+	var target := Vector3(
+		clampf(-_g_force.z * tuning.body_pitch_deg_per_g, -limit, limit), 0.0,
+		clampf(_g_force.x * tuning.body_roll_deg_per_g, -limit, limit))
+	var w := TAU * tuning.body_spring_hz
+	_lean_rate += ((target - body_lean_deg) * w * w - _lean_rate * 2.0 * tuning.body_damping * w) * delta
+	body_lean_deg += _lean_rate * delta
+	body_lean_deg = body_lean_deg.clamp(Vector3(-limit, 0.0, -limit), Vector3(limit, 0.0, limit))
+
+
+func _apply_body_lean() -> void:
+	var pivot := Vector3(0.0, tuning.body_roll_centre, 0.0)
+	var lean := Transform3D(Basis.from_euler(body_lean_deg * (PI / 180.0)), Vector3.ZERO)
+	lean = Transform3D(Basis.IDENTITY, pivot) * lean * Transform3D(Basis.IDENTITY, -pivot)
+	for n: Node3D in _leaning:
+		n.transform = lean * _leaning[n]
+	if _camera:
+		_camera.body_lean = lean
+		# The head lags the cabin: it rolls out of the turn and slides toward the outside,
+		# and nods forward under braking.
+		var sway := tuning.head_sway_deg_per_g
+		_camera.head_sway_deg = Vector3(-_g_force.z * sway * 0.6, 0.0, _g_force.x * sway)
+		_camera.head_slide = Vector3(-_g_force.x, 0.0, -_g_force.z * 0.5) * tuning.head_slide_m_per_g
 
 
 func _update_dust(speed: float) -> void:
