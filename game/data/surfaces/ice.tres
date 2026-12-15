@@ -5,7 +5,7 @@
 [resource]
 script = ExtResource("1_surface")
 display_name = "Ice"
-grip = 0.18
+grip = 0.12
 rolling_resistance = 0.0
 fuel_factor = 1.0
 rumble = 0.0

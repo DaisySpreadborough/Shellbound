@@ -49,6 +49,17 @@ func _exit_tree() -> void:
 		wheels.stop_forces()
 
 
+## How much the front tires can still steer: 1 gripping, less spinning, little locked.
+func _front_tire_feel() -> float:
+	var feel := 0.0
+	for wheel in _front:
+		match _rover.tire_state(wheel):
+			Rover.Tire.GRIP: feel += 1.0
+			Rover.Tire.SPIN: feel += 0.4
+			Rover.Tire.LOCKED: feel += 0.1
+	return feel / maxi(_front.size(), 1)
+
+
 ## Works out the forces for this frame. Public so tests can run it without a wheel.
 func compute(delta: float) -> void:
 	var speed := absf(_rover.forward_speed)
@@ -78,8 +89,9 @@ func compute(delta: float) -> void:
 		var x := absf(slip) / peak
 		var curve := sin(minf(x, 1.0) * PI / 2.0) if x <= 1.0 else maxf(0.25, 1.0 - (x - 1.0) * 0.5)
 		align = signf(slip) * curve * tuning.align_gain * grip * speed_ramp
-		# Slippery ground (ice) goes light in the hands.
-		align *= minf(_rover.surface_grip, 1.0)
+		# Slippery ground (ice) goes light in the hands, and a locked or spinning front
+		# tire has almost nothing left to pull the wheel straight.
+		align *= minf(_rover.surface_grip, 1.0) * _front_tire_feel()
 	var centering := -_rover.steer_fraction() * tuning.centering_gain * speed_ramp * (1.0 if grounded > 0 else 0.0)
 
 	# Impacts: sudden changes in the body's velocity jolt the wheel.
@@ -104,6 +116,10 @@ func compute(delta: float) -> void:
 	var target_rumble := travel / maxf(delta, 0.0001) * tuning.rumble_gain
 	# Broken ground buzzes through the wheel even when the suspension barely moves.
 	target_rumble = clampf(target_rumble + _rover.surface_rumble * speed_ramp, 0.0, 1.0)
+	# Tires spinning or skidding judder through the column.
+	var slipping := _rover.spinning_wheels + _rover.locked_wheels
+	if slipping > 0:
+		target_rumble = clampf(target_rumble + tuning.slip_rumble * slipping / _all.size(), 0.0, 1.0)
 	rumble = lerpf(rumble, target_rumble, 0.3)
 
 	# Weight: a light spring when parked, damping always, heavy with the engine off.

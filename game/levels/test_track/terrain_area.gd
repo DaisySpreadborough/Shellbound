@@ -1,6 +1,6 @@
 extends Node3D
 ## Vehicle dynamics test ground next to the flat track: a rocky hill road, grade ramps,
-## moguls, a side slope, a boulder field and log steps. Built in code from a seed, so it is
+## moguls, a side slope, a tip ramp, a boulder field and log steps. Built in code from a seed, so it is
 ## the same every run. Place this node at the area's south-west corner.
 
 @export var size := Vector2i(300, 400)  ## metres; one height sample per metre
@@ -10,6 +10,12 @@ const ROCK := Color("5a4a63")
 const ROCK_LIGHT := Color("7a6680")
 const LOG := Color("6b4a3a")
 const SIGN := Color("b98cff")
+## Tip ramp: a long wedge under the left wheels only, heading north (+Z). The left side
+## climbs while the right stays on the ground, so the rover rolls further the higher it goes.
+const TIP_RAMP_X := 90.0
+const TIP_RAMP_START_Z := 40.0
+const TIP_RAMP_LENGTH := 36.0
+const TIP_RAMP_RISE := 2.8
 
 var _heights := PackedFloat32Array()
 var _rng := RandomNumberGenerator.new()
@@ -29,6 +35,7 @@ func _ready() -> void:
 	_build_ground()
 	_build_hill_road_rocks()
 	_build_grade_ramps()
+	_build_tip_ramp()
 	_build_boulders()
 	_build_logs()
 	_sign("Rocky hill road", Vector3(105, 3, 250))
@@ -37,6 +44,7 @@ func _ready() -> void:
 	_sign("Boulders", Vector3(160, 3, 22))
 	_sign("Logs 0.3 / 0.45 / 0.6 m", Vector3(40, 3, 300))
 	_sign("Grades 15° / 22° / 30°", Vector3(30, 3, 22))
+	_sign("Tip ramp: left wheels up", Vector3(TIP_RAMP_X, 3, 26))
 
 
 ## Height at a local (x, z) in metres, bilinear between samples.
@@ -165,6 +173,21 @@ func _build_grade_ramps() -> void:
 		top.position = Vector3(x, rise / 2.0, z0 + run + 6.0)
 		add_child(top)
 		_sign("%d°" % int(grades[i]), Vector3(x, 1.5, z0 - 3.0))
+
+
+func _build_tip_ramp() -> void:
+	# The wedge sits under the left wheels (+X) of a rover driving along x = TIP_RAMP_X.
+	# 2.1 m between the wheels: about 1.5 m up the rover leans 45°, by 2.1 m it is on its side.
+	var angle := atan(TIP_RAMP_RISE / TIP_RAMP_LENGTH)
+	var length := TIP_RAMP_LENGTH / cos(angle)
+	var wedge := _box(Vector3(1.6, 0.6, length), _rock_light_mat)
+	wedge.position = Vector3(TIP_RAMP_X + 1.1, TIP_RAMP_RISE / 2.0 - 0.3 * cos(angle), TIP_RAMP_START_Z + TIP_RAMP_LENGTH / 2.0)
+	wedge.rotation.x = -angle
+	add_child(wedge)
+	# Height marks along the wedge: how far up the left wheels are.
+	for rise in [0.5, 1.0, 1.5, 2.0, 2.5]:
+		var z: float = TIP_RAMP_START_Z + TIP_RAMP_LENGTH * rise / TIP_RAMP_RISE
+		_sign("%.1f m" % rise, Vector3(TIP_RAMP_X + 2.6, rise + 0.6, z))
 
 
 func _build_boulders() -> void:

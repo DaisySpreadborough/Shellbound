@@ -15,3 +15,4 @@ rumble_gain = 0.35
 rumble_period_ms = 35
 impact_threshold = 30.0
 impact_gain = 0.6
+slip_rumble = 0.25

@@ -1,7 +1,8 @@
 extends Node3D
 ## Flat test track for tuning handling and fuel (Phase 1).
 ## Builds its markers in code so layout tweaks stay a one-line change.
-## A road runs up the straight to the beacon, with an ice sheet partway along it.
+## A road runs up the straight to the beacon, with an ice sheet partway along it and a
+## frozen lake beside the sheet.
 
 ## Distance posts every this many metres along the straight.
 @export var post_spacing_m := 100.0
@@ -14,6 +15,9 @@ extends Node3D
 @export var ice_start_m := 700.0
 @export var ice_length_m := 90.0
 @export var road_width_m := 7.0
+## A wide frozen lake west of the road beside the ice sheet, for spins and slides.
+@export var lake_size_m := Vector2(100.0, 220.0)
+@export var lake_center := Vector3(-58.0, 0.0, 740.0)
 ## The road runs from just behind the spawn to here.
 @export var road_end_m := 1600.0
 
@@ -38,6 +42,7 @@ func _ready() -> void:
 	markers.name = "Markers"
 	add_child(markers)
 	_build_road(markers)
+	_build_frozen_lake(markers)
 	_build_straight(markers)
 	_build_ring(markers)
 	_build_rough_patch(markers)
@@ -75,6 +80,30 @@ func _build_road(parent: Node3D) -> void:
 			m.position = Vector3(0.0, 0.045, z)
 			parent.add_child(m)
 		z += 10.0
+
+
+## Open ice to practise on: wheelspin, locked-wheel slides and spins.
+func _build_frozen_lake(parent: Node3D) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("bcdcea")
+	mat.roughness = 0.12
+	mat.metallic_specular = 1.0
+	var size := Vector3(lake_size_m.x, 0.2, lake_size_m.y)
+	var lake := _static_box(size, lake_center + Vector3(0.0, 0.05 - 0.1, 0.0), 0.0, mat)
+	lake.name = "FrozenLake"
+	lake.set_meta(&"surface", ICE)
+	parent.add_child(lake)
+	# Cones down the middle of the lake to slalom and spin around.
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.05
+	cone.bottom_radius = 0.35
+	cone.height = 0.8
+	cone.material = _cone_mat
+	for i in 6:
+		var m := MeshInstance3D.new()
+		m.mesh = cone
+		m.position = lake_center + Vector3(0.0, 0.45, -75.0 + i * 30.0)
+		parent.add_child(m)
 
 
 ## A thin slab along the straight from z0 to z1 whose top sits at top_y, tagged with a surface.

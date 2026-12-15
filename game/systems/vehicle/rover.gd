@@ -7,6 +7,11 @@ signal stalled  ## The engine stopped because the tank ran dry.
 ## The ground under most of the wheels changed (road, dirt, rough, ice...).
 signal surface_changed(surface: SurfaceType)
 
+## What a tire is doing: holding the ground, spinning under power, or locked and sliding.
+enum Tire { GRIP, SPIN, LOCKED }
+## Up axis below this (about 70° of roll or pitch) counts as rolled over.
+const TIPPED_UP_Y := 0.35
+
 @export var tuning: RoverTuning
 
 ## Set false to stop the engine (empty tank, cutscenes). Steering and brakes still work.
@@ -38,11 +43,18 @@ var surface_fuel_factor := 1.0
 var surface_rumble := 0.0
 ## How many wheels touch the ground this frame.
 var grounded_wheels := 0
+## Tires spinning under power / locked under braking this frame.
+var spinning_wheels := 0
+var locked_wheels := 0
 
 var _wheels: Array[VehicleWheel3D] = []
 var _driven_count := 0
 var _steer := 0.0
 var _wheel_grip := {}  # VehicleWheel3D -> grip multiplier of the ground under it
+var _tire := {}  # VehicleWheel3D -> Tire
+var _spin_rate := {}  # VehicleWheel3D -> extra wheel turn speed from slip, rad/s
+var _spin_angle := {}  # VehicleWheel3D -> extra wheel turn from slip, for the wheel mesh
+var _mesh_rest := {}  # VehicleWheel3D -> its mesh's transform with no extra turn
 ## Lets tests and later systems (autopilot, cutscenes) drive without the keyboard.
 var input_override: Callable
 
@@ -56,6 +68,12 @@ func _ready() -> void:
 	for child in get_children():
 		if child is VehicleWheel3D:
 			_wheels.append(child)
+			_tire[child] = Tire.GRIP
+			_spin_rate[child] = 0.0
+			_spin_angle[child] = 0.0
+			var mesh := child.get_node_or_null(^"Mesh") as Node3D
+			if mesh:
+				_mesh_rest[child] = mesh.transform
 	apply_tuning()
 
 
@@ -125,17 +143,157 @@ func _physics_process(delta: float) -> void:
 	if is_zero_approx(force) and is_zero_approx(brake_amount):
 		brake_amount = tuning.coast_brake
 
-	# Split the force across the driven wheels. Godot's vehicle model never lets a tire
-	# slip under straight-line drive or braking, so a slippery surface (ice) also caps
-	# how much force each tire can pass to the ground.
+	# Split the force across the driven wheels, then let each tire decide whether it can
+	# take it. Godot's vehicle model never lets a tire slip under straight-line drive or
+	# braking, so wheelspin and lockup are worked out here (see _drive_tire).
 	var per_wheel := force / maxi(_driven_count, 1)
+	var load := 0.0
+	if grounded_wheels > 0:
+		load = mass * 9.8 * clampf(global_basis.y.y, 0.0, 1.0) / grounded_wheels
+	spinning_wheels = 0
+	locked_wheels = 0
 	for wheel in _wheels:
-		var traction: float = minf(_wheel_grip.get(wheel, 1.0), 1.0)
-		wheel.engine_force = per_wheel * traction if wheel.use_as_traction else 0.0
+		var drive := per_wheel if wheel.use_as_traction else 0.0
 		var b := brake_amount
 		if handbrake and not wheel.use_as_steering:
 			b = maxf(b, tuning.handbrake_force)
-		wheel.brake = b * traction
+			drive = 0.0  # the handbrake wins over the engine on the rear wheels
+		_drive_tire(wheel, drive, b, load, delta)
+		match _tire[wheel]:
+			Tire.SPIN: spinning_wheels += 1
+			Tire.LOCKED: locked_wheels += 1
+
+
+## One tire's drive and brake. A tire can push or brake the rover with at most its grip
+## times the weight on it; ask for more and it breaks loose. A spinning tire then pushes with
+## its lower sliding grip and holds far less sideways. A locked tire stops turning: it slides
+## along wherever the rover is moving (so steering does nothing) until the brake eases.
+func _drive_tire(wheel: VehicleWheel3D, drive: float, brake_impulse: float, load: float, delta: float) -> void:
+	var grip: float = _wheel_grip.get(wheel, 1.0)
+	var side_grip := tuning.wheel_friction_slip * grip
+	if not wheel.is_in_contact():
+		_tire[wheel] = Tire.GRIP
+		wheel.engine_force = drive
+		wheel.brake = brake_impulse
+		_turn_wheel_mesh(wheel, delta)
+		return
+	var limit := tuning.tire_grip_g * grip * load
+	var sliding := limit * tuning.slide_grip
+	# Godot's brake is the most impulse a tire may take per physics step; this is the force.
+	var brake_force := brake_impulse * Engine.physics_ticks_per_second
+	var contact := wheel.get_contact_point()
+	var normal := wheel.get_contact_normal()
+	var v := linear_velocity + angular_velocity.cross(contact - to_global(center_of_mass))
+	v -= normal * v.dot(normal)
+	var ground_speed := v.length()
+
+	var state: Tire = _tire[wheel]
+	match state:
+		Tire.GRIP:
+			if brake_force > limit and ground_speed > tuning.lock_min_speed:
+				state = Tire.LOCKED
+			elif absf(drive) > limit:
+				state = Tire.SPIN
+		Tire.SPIN:
+			if absf(drive) < sliding:
+				state = Tire.GRIP
+		Tire.LOCKED:
+			if brake_force < sliding or ground_speed < tuning.lock_min_speed * 0.5:
+				state = Tire.GRIP
+	_tire[wheel] = state
+
+	var rate: float = _spin_rate[wheel]
+	match state:
+		Tire.GRIP:
+			wheel.engine_force = drive
+			wheel.brake = brake_impulse
+			wheel.wheel_friction_slip = side_grip
+			rate = move_toward(rate, 0.0, 60.0 * delta)
+		Tire.SPIN:
+			wheel.engine_force = signf(drive) * sliding
+			wheel.brake = 0.0
+			wheel.wheel_friction_slip = side_grip * tuning.spin_side_grip
+			# The spare torque spins the wheel up (just for the wheel mesh and readouts).
+			var spare := (absf(drive) - sliding) / maxf(limit, 1.0)
+			rate = move_toward(rate, signf(drive) * clampf(spare, 0.0, 2.0) * 25.0, 80.0 * delta)
+		Tire.LOCKED:
+			wheel.engine_force = 0.0
+			wheel.brake = 0.0
+			wheel.wheel_friction_slip = side_grip * 0.02
+			if ground_speed > 0.01:
+				apply_force(-v / ground_speed * sliding, contact - global_position)
+			var rolling := wheel.get_rpm() * TAU / 60.0
+			rate = -rolling  # cancel the roll Godot gives it: the wheel stands still
+	_spin_rate[wheel] = rate
+	_turn_wheel_mesh(wheel, delta)
+
+
+## Godot turns each wheel to match the ground; add the extra turn from slip to the mesh.
+func _turn_wheel_mesh(wheel: VehicleWheel3D, delta: float) -> void:
+	if not _mesh_rest.has(wheel):
+		return
+	var angle: float = wrapf(_spin_angle[wheel] + _spin_rate[wheel] * delta, -PI, PI)
+	_spin_angle[wheel] = angle
+	var mesh := wheel.get_node(^"Mesh") as Node3D
+	var rest: Transform3D = _mesh_rest[wheel]
+	mesh.transform = Transform3D(Basis(Vector3.RIGHT, angle) * rest.basis, rest.origin)
+
+
+## What one tire is doing this frame: Tire.GRIP, Tire.SPIN or Tire.LOCKED.
+func tire_state(wheel: VehicleWheel3D) -> Tire:
+	return _tire.get(wheel, Tire.GRIP)
+
+
+## True when the rover is on its side or roof.
+func is_tipped() -> bool:
+	return global_basis.y.y < TIPPED_UP_Y
+
+
+## Set the rover back on its wheels next to where it lies, facing the way it was pointing.
+## For a rover that has rolled over; GameFlow offers it after a moment on its side. Picks
+## the nearest spot where the ground under all four wheels is fairly level, so it doesn't
+## land back on whatever rolled it (a rock, the edge of a ramp).
+func right_itself() -> void:
+	var facing := global_basis.z
+	facing.y = 0.0
+	if facing.length() < 0.1:
+		facing = -global_basis.y if absf(global_basis.y.y) < 0.9 else Vector3.BACK
+		facing.y = 0.0
+	facing = facing.normalized()
+	var upright := Basis.looking_at(-facing, Vector3.UP)
+	var side := upright.x
+	var here := global_position
+	var spot := here + Vector3.UP * 1.5
+	for offset: Vector3 in [Vector3.ZERO, -side * 3.0, side * 3.0, -side * 5.0, side * 5.0, -facing * 6.0, facing * 6.0]:
+		var top := _level_ground_height(Transform3D(upright, here + offset))
+		if not is_nan(top):
+			spot = Vector3(here.x + offset.x, top + 1.0, here.z + offset.z)
+			break
+	global_transform = Transform3D(upright, spot)
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	for wheel in _wheels:
+		_tire[wheel] = Tire.GRIP
+		_spin_rate[wheel] = 0.0
+
+
+## Highest ground under the four wheels if the rover stood at `at`, or NAN when the ground
+## there is too uneven to set it down on (more than half a metre between wheels).
+func _level_ground_height(at: Transform3D) -> float:
+	var space := get_world_3d().direct_space_state
+	var lowest := INF
+	var highest := -INF
+	for wheel in _wheels:
+		var p := at * Vector3(wheel.position.x, 0.0, wheel.position.z)
+		var query := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 4.0, p + Vector3.DOWN * 6.0)
+		query.exclude = [get_rid()]
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			return NAN
+		lowest = minf(lowest, hit.position.y)
+		highest = maxf(highest, hit.position.y)
+	return highest if highest - lowest < 0.5 else NAN
+
 
 
 ## The surface one wheel is touching, or null in the air.
@@ -163,7 +321,6 @@ func _update_surfaces() -> void:
 		if s == null:
 			continue
 		grounded_wheels += 1
-		wheel.wheel_friction_slip = tuning.wheel_friction_slip * s.grip
 		_wheel_grip[wheel] = s.grip
 		counts[s] = counts.get(s, 0) + 1
 		grip_sum += s.grip

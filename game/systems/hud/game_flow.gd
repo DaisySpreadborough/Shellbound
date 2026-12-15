@@ -1,7 +1,8 @@
 class_name GameFlow
 extends Node
 ## Run state for a level: tracks distance, ends the run on an empty tank, wins it at a
-## GoalZone, pauses, restarts, and raises cabin prompts (low fuel, ice ahead).
+## GoalZone, pauses, restarts, rights a rolled rover, and raises cabin prompts (low fuel,
+## ice ahead, rolled over).
 
 signal run_ended(won: bool)
 
@@ -15,6 +16,8 @@ enum State { DRIVING, PAUSED, WON, LOST }
 @export_multiline var intro_prompt := ""
 ## A surface's warning prompt shows at most this often.
 @export_range(0.0, 120.0, 1.0) var surface_warning_cooldown := 20.0
+## Seconds on its side or roof, nearly still, before the rover offers to right itself.
+@export_range(0.0, 10.0, 0.1) var tipped_prompt_delay := 1.5
 
 var state := State.DRIVING
 var distance_m := 0.0
@@ -30,6 +33,7 @@ var _goals: Array[GoalZone] = []
 var _mouse_before_pause := Input.MOUSE_MODE_VISIBLE
 var _warned_at := {}  # SurfaceType -> time of last warning (s)
 var _clock := 0.0
+var _tipped_time := 0.0
 
 
 func _ready() -> void:
@@ -59,6 +63,7 @@ func _physics_process(delta: float) -> void:
 	_clock += delta
 	if state == State.DRIVING:
 		distance_m += absf(rover.forward_speed) * delta
+		_watch_for_rollover(delta)
 	if _empty_timer >= 0.0 and state == State.DRIVING:
 		_empty_timer += delta
 		var stopped := rover.linear_velocity.length() < 0.5
@@ -80,6 +85,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		keep_driving()
 	elif event.is_action_pressed(&"next_spawn") and state == State.DRIVING:
 		jump_to_next_spawn()
+	elif event.is_action_pressed(&"recover") and state == State.DRIVING and can_right_rover():
+		right_rover()
 	else:
 		return
 	viewport.set_input_as_handled()
@@ -105,6 +112,27 @@ func jump_to_next_spawn() -> void:
 	rover.global_transform = target.global_transform
 	rover.linear_velocity = Vector3.ZERO
 	rover.angular_velocity = Vector3.ZERO
+
+
+## True when the rover is on its side or roof and has nearly stopped moving.
+func can_right_rover() -> bool:
+	return rover.is_tipped() and rover.linear_velocity.length() < 2.0
+
+
+## Winch the rolled rover back onto its wheels (T or Y).
+func right_rover() -> void:
+	rover.right_itself()
+	_tipped_time = 0.0
+
+
+func _watch_for_rollover(delta: float) -> void:
+	if not can_right_rover():
+		_tipped_time = 0.0
+		return
+	var before := _tipped_time
+	_tipped_time += delta
+	if hud and before < tipped_prompt_delay and _tipped_time >= tipped_prompt_delay:
+		hud.show_prompt("Rolled over. Press T (or Y on a gamepad) to winch the rover back onto its wheels.", 8.0)
 
 
 func restart() -> void:
