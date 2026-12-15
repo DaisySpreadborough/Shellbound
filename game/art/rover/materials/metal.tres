@@ -1,0 +1,21 @@
+[gd_resource type="ShaderMaterial" load_steps=6 format=3]
+
+[ext_resource type="Shader" path="res://art/rover/materials/cabin_surface.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://art/rover/textures/metal032_color.jpg" id="2"]
+[ext_resource type="Texture2D" path="res://art/rover/textures/metal032_roughness.jpg" id="3"]
+[ext_resource type="Texture2D" path="res://art/rover/textures/metal032_normalgl.jpg" id="4"]
+[ext_resource type="Texture2D" path="res://art/rover/textures/surfaceimperfections003_color.jpg" id="5"]
+
+[resource]
+resource_name = "metal"
+render_priority = 0
+shader = ExtResource("1")
+shader_parameter/albedo_tex = ExtResource("2")
+shader_parameter/rough_tex = ExtResource("3")
+shader_parameter/normal_tex = ExtResource("4")
+shader_parameter/grime_tex = ExtResource("5")
+shader_parameter/tint = Color(0.95, 0.95, 0.97, 1)
+shader_parameter/tex_scale = 4
+shader_parameter/roughness = 0.4
+shader_parameter/metallic = 1
+shader_parameter/grime_amount = 0.25

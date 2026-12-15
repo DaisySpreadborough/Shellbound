@@ -1,0 +1,24 @@
+[gd_resource type="ShaderMaterial" load_steps=5 format=3]
+
+[ext_resource type="Shader" path="res://art/rover/materials/cabin_surface.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://art/rover/textures/worn_paint_normal.jpg" id="2"]
+[ext_resource type="Texture2D" path="res://art/rover/textures/worn_paint_mask.png" id="3"]
+[ext_resource type="Texture2D" path="res://art/rover/textures/surfaceimperfections003_color.jpg" id="4"]
+
+[resource]
+resource_name = "paint"
+render_priority = 0
+shader = ExtResource("1")
+shader_parameter/normal_tex = ExtResource("2")
+shader_parameter/wear_tex = ExtResource("3")
+shader_parameter/grime_tex = ExtResource("4")
+shader_parameter/tint = Color(0.25, 0.25, 0.27, 1)
+shader_parameter/painted = true
+shader_parameter/use_albedo_tex = false
+shader_parameter/use_rough_tex = false
+shader_parameter/tex_scale = 3
+shader_parameter/roughness = 0.62
+shader_parameter/metallic = 0.3
+shader_parameter/wear_amount = 0.32
+shader_parameter/edge_wear = 0.9
+shader_parameter/normal_strength = 0.4

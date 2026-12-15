@@ -86,7 +86,10 @@ func _run() -> void:
 	fuel.refuel(100.0)
 
 	# Drive into the beacon: win screen, game pauses, Enter keeps driving.
-	_check(hud.get_node("%Goal").visible, "the HUD shows the distance to the beacon")
+	# In the cabin the centre dash screen carries it; the floating HUD line shows otherwise.
+	var cabin := rover.get_node_or_null(^"Body/Cabin") as RoverCabin
+	var on_dash := cabin != null and hud.dash_takes_over() and str(cabin.screen_data().get("next_stop", "")) != ""
+	_check(hud.get_node("%Goal").visible or on_dash, "the distance to the beacon shows (HUD or dash screen)")
 	await _place(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.6, 1560.0)))
 	rover.input_override = _full_throttle
 	for i in 600:

@@ -39,11 +39,14 @@ var _upkeep: Label  # tires / chassis / engine
 var _supplies: Label  # food, kits
 var _drone_label: Label
 var arm_panel: ArmPanel
+## The rover's cabin, when it has dash screens: they take over the readouts in the cabin view.
+var _cabin: RoverCabin
 var _blink_time := 0.0
 var _prompt_left := 0.0
 
 
 func _ready() -> void:
+	add_to_group(&"hud")
 	_game_over.hide()
 	_pause.hide()
 	_prompt.hide()
@@ -67,6 +70,7 @@ func bind(target: Rover) -> void:
 	_condition = rover.get_node_or_null(^"RoverCondition")
 	_cargo = rover.get_node_or_null(^"Cargo")
 	_drone = rover.get_node_or_null(^"DroneCamera")
+	_cabin = rover.find_child("Cabin", true, false) as RoverCabin
 	_build_upkeep_panel()
 	var arm := rover.get_node_or_null(^"RobotArm") as RobotArm
 	if arm and arm_panel == null:
@@ -85,6 +89,17 @@ func bind(target: Rover) -> void:
 func set_goal(goal: Node3D) -> void:
 	_goal = goal
 	_goal_label.visible = goal != null
+
+
+## What the goal readout points at (also shown on the cabin's centre screen).
+func goal() -> Node3D:
+	return _goal
+
+
+## True while the cabin's dash screens show fuel, speed, surface, goal and condition,
+## so the floating readouts step back. They return in the drone view.
+func dash_takes_over() -> bool:
+	return _cabin != null and is_instance_valid(_cabin) and _cabin.is_showing_dash()
 
 
 ## A short message across the top of the windscreen.
@@ -130,6 +145,11 @@ func _process(delta: float) -> void:
 	if rover == null:
 		return
 	_update_upkeep()
+	var dash := dash_takes_over()
+	$Instruments.visible = not dash
+	_speed.visible = not dash
+	if _upkeep:
+		_upkeep.visible = not dash
 	_speed.text = "%d km/h" % roundi(absf(rover.forward_speed) * 3.6)
 	var range_m := _fuel.range_m()
 	_range.text = "range ~%.1f km" % (range_m / 1000.0)
@@ -168,6 +188,7 @@ func _process(delta: float) -> void:
 		elif angle < -30.0:
 			where = "to the right"
 		_goal_label.text = "%s %.2f km %s" % [_goal.get(&"label"), dist / 1000.0, where]
+		_goal_label.visible = not dash
 		# Warn on the range readout when the tank will not reach the goal at this economy.
 		var short := range_m < dist
 		_range.add_theme_color_override(&"font_color", SHORT if short else AMBER)
@@ -193,8 +214,11 @@ func _update_upkeep() -> void:
 			c = SHORT if fmod(_blink_time, 0.8) < 0.5 else SHORT.darkened(0.4)
 		_upkeep.add_theme_color_override(&"font_color", c)
 	if _supplies and _cargo:
-		_supplies.text = "FOOD %d · %s   KITS %d   ·   Tab arm · V drone" % [
-			_cargo.rations, "fed" if _cargo.fed else "hungry", _cargo.repair_kits]
+		if dash_takes_over():
+			_supplies.text = "Tab arm · V drone · G wipers"
+		else:
+			_supplies.text = "FOOD %d · %s   KITS %d   ·   Tab arm · V drone" % [
+				_cargo.rations, "fed" if _cargo.fed else "hungry", _cargo.repair_kits]
 	if _drone_label and _drone:
 		_drone_label.visible = _drone.flying
 		if _drone.flying:

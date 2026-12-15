@@ -5,6 +5,7 @@ One folder per system from the development plan. Phases 1 and 2 have:
 | Folder | Plan system | What is here |
 |---|---|---|
 | `vehicle/` | 1. Vehicle physics and handling | `Rover` (VehicleBody3D, forward is +Z, `cargo_kg`), `RoverTuning`, `SurfaceType` (grip, drag, fuel per ground type) |
+| `cabin/` | V1 cabin | `RoverCabin` (the Blender cabin `art/rover/cabin.glb` dressed with the game's materials; steering wheel follows the steering, G wipers, dust on the glass), `DashDisplay` (the three live dash screens: fuel and speed, surface and next stop, condition; they take over from the HUD in the cabin view), `CabinTuning` (`data/cabin.tres`) |
 | `camera/` | 2. Cabin camera and controls | `CabinCamera`: first-person look with mouse or right stick, Q/E glance |
 | `fuel/` | 3. Fuel and range | `FuelTank` (burn by throttle, surface and cargo; refuel, spend, range estimate), `FuelTuning` |
 | `hud/` | 4. HUD and game flow | `Hud` (gauge, range, traction lamp, goal distance, prompts, pause, end screens), `GameFlow` (pause, win, lose, restart), `GoalZone` (beacon the rover drives into) |
@@ -44,6 +45,7 @@ Levels:
 
 Visuals (see the visual pipeline plan):
 
+- The rover cabin is modelled by a script, `art/blender/rover_cabin.py` (Blender 5.2, or `pip install bpy==5.2.*`), which writes `game/art/rover/cabin.glb`. Its materials are in `game/art/rover/materials/` and tile CC0 textures from `game/art/rover/textures/` (fetched and packed by `art/textures/fetch_cabin_textures.py`; sources in `CREDITS.md`). Cabin screenshots: `godot --path game --script res://tools/capture_cabin.gd -- <out_dir> [quality] [views]`.
 - Environment shaders and art live in `game/art/` (`art/environment/` has the shell sky, wet road and shared noise).
 - The test track's look is in its `WorldEnvironment` and `levels/test_track/scenery.gd` (hills, tower, bollards, mist; visual only, no collision).
 - Screenshots for comparing passes: `godot --path game --script res://tools/capture_shots.gd -- <out_dir> [low|medium|high]` (needs a real renderer, not `--headless`).
