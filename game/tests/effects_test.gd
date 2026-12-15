@@ -22,6 +22,7 @@ func _run() -> void:
 	_sound_checks()
 	await _driving_checks()
 	await _ice_checks()
+	await _body_lean_checks()
 	await _knock_and_stall_checks()
 	await _pause_and_mute_checks()
 	if _failures.is_empty():
@@ -109,6 +110,43 @@ func _ice_checks() -> void:
 		await physics_frame
 		squeal = maxf(squeal, fx.levels.skid)
 	_check(squeal > 0.1, "a handbrake slide squeals (%.2f)" % squeal)
+
+
+func _body_lean_checks() -> void:
+	# A steady left turn at speed: the body rolls out of the turn (left side up).
+	await _start(DIRT, 14.0)
+	var hull_before: Transform3D = (rover.get_node("Hull") as Node3D).transform
+	rover.input_override = func(): return {accelerate = 0.4, reverse = 0.0, steer = 0.6, handbrake = false}
+	var roll := 0.0
+	var head := 0.0
+	for i in 240:
+		await physics_frame
+		roll = maxf(roll, fx.body_lean_deg.z)
+		head = maxf(head, cam.head_sway_deg.z)
+	await process_frame
+	var body := rover.get_node("Body") as Node3D
+	print("left turn at %.0f km/h: body rolled %.1f°, head swayed %.1f°" % [rover.linear_velocity.length() * 3.6, roll, head])
+	_check(roll > 2.0, "the body leans out of a turn (%.1f°)" % roll)
+	_check(roll <= fx.tuning.body_max_lean_deg, "but no further than the limit")
+	_check(head > 0.3, "the driver's head sways with it")
+	_check(not body.transform.basis.is_equal_approx(Basis.IDENTITY), "the hull and cabin meshes lean")
+	_check((rover.get_node("Hull") as Node3D).transform.is_equal_approx(hull_before), "the collision hull doesn't (handling unchanged)")
+	# Braking hard: the nose dips. Pulling away: it lifts.
+	await _start(DIRT, 15.0)
+	rover.input_override = func(): return {accelerate = 0.0, reverse = 1.0, steer = 0.0, handbrake = false}
+	var dive := 0.0
+	for i in 90:
+		await physics_frame
+		dive = maxf(dive, fx.body_lean_deg.x)
+	await _start(DIRT)
+	rover.input_override = func(): return {accelerate = 1.0, reverse = 0.0, steer = 0.0, handbrake = false}
+	var squat := 0.0
+	for i in 90:
+		await physics_frame
+		squat = minf(squat, fx.body_lean_deg.x)
+	print("braking: nose down %.1f°; pulling away: nose up %.1f°" % [dive, -squat])
+	_check(dive > 1.0, "the nose dips under braking")
+	_check(squat < -0.5, "and lifts when pulling away")
 
 
 func _knock_and_stall_checks() -> void:
