@@ -38,6 +38,17 @@ extends Resource
 ## Stick response curve: 1 is linear; higher makes small stick movements gentler.
 @export_range(1.0, 4.0, 0.05) var stick_curve: float = 1.8
 
+@export_group("Drift")
+## Only on surfaces with a drift_max_deg (ice). How hard the nose is pulled back once the
+## slide goes past that angle, in °/s² of yaw per degree over.
+@export_range(0.0, 50.0, 0.5) var drift_return := 12.0
+## Steering against the slide (countersteer) calms the spin: the share of yaw rate taken
+## off per second at full opposite lock.
+@export_range(0.0, 10.0, 0.1) var countersteer_catch := 2.5
+## Steering into a turn on ice kicks the tail out: extra yaw rate per second at full lock,
+## in °/s², fading in with speed up to 10 m/s.
+@export_range(0.0, 200.0, 1.0) var drift_kick := 30.0
+
 @export_group("Wheels")
 ## Sideways tire grip on the surface the car was tuned on. Surfaces multiply this.
 @export_range(0.1, 10.0, 0.05) var wheel_friction_slip: float = 1.45
