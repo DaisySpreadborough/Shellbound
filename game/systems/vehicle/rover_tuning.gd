@@ -41,10 +41,10 @@ extends Resource
 @export_group("Drift")
 ## Only on surfaces with a drift_max_deg (ice). How hard the nose is pulled back once the
 ## slide goes past that angle, in °/s² of yaw per degree over.
-@export_range(0.0, 50.0, 0.5) var drift_return := 12.0
+@export_range(0.0, 50.0, 0.5) var drift_return := 10.0
 ## Steering against the slide (countersteer) calms the spin: the share of yaw rate taken
 ## off per second at full opposite lock.
-@export_range(0.0, 10.0, 0.1) var countersteer_catch := 2.5
+@export_range(0.0, 10.0, 0.1) var countersteer_catch := 2.0
 ## Steering into a turn on ice kicks the tail out: extra yaw rate per second at full lock,
 ## in °/s², fading in with speed up to 10 m/s.
 @export_range(0.0, 200.0, 1.0) var drift_kick := 30.0

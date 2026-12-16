@@ -245,6 +245,12 @@ func _drive_tire(wheel: VehicleWheel3D, drive: float, brake_impulse: float, load
 		return
 	var limit := tuning.tire_grip_g * grip * load
 	var sliding := limit * tuning.slide_grip
+	# Pulling away can hold better than braking or cornering (ice: easy to get going,
+	# hard to stop or steer).
+	var s: SurfaceType = _wheel_surface.get(wheel)
+	var traction := s.traction if s else 1.0
+	var drive_limit := limit * traction
+	var drive_sliding := sliding * traction
 	# Godot's brake is the most impulse a tire may take per physics step; this is the force.
 	var brake_force := brake_impulse * Engine.physics_ticks_per_second
 	var contact := wheel.get_contact_point()
@@ -258,10 +264,10 @@ func _drive_tire(wheel: VehicleWheel3D, drive: float, brake_impulse: float, load
 		Tire.GRIP:
 			if brake_force > limit and ground_speed > tuning.lock_min_speed:
 				state = Tire.LOCKED
-			elif absf(drive) > limit:
+			elif absf(drive) > drive_limit:
 				state = Tire.SPIN
 		Tire.SPIN:
-			if absf(drive) < sliding:
+			if absf(drive) < drive_sliding:
 				state = Tire.GRIP
 		Tire.LOCKED:
 			if brake_force < sliding or ground_speed < tuning.lock_min_speed * 0.5:
@@ -276,11 +282,11 @@ func _drive_tire(wheel: VehicleWheel3D, drive: float, brake_impulse: float, load
 			wheel.wheel_friction_slip = side_grip
 			rate = move_toward(rate, 0.0, 60.0 * delta)
 		Tire.SPIN:
-			wheel.engine_force = signf(drive) * sliding
+			wheel.engine_force = signf(drive) * drive_sliding
 			wheel.brake = 0.0
 			wheel.wheel_friction_slip = side_grip * tuning.spin_side_grip
 			# The spare torque spins the wheel up (just for the wheel mesh and readouts).
-			var spare := (absf(drive) - sliding) / maxf(limit, 1.0)
+			var spare := (absf(drive) - drive_sliding) / maxf(drive_limit, 1.0)
 			rate = move_toward(rate, signf(drive) * clampf(spare, 0.0, 2.0) * 25.0, 80.0 * delta)
 		Tire.LOCKED:
 			wheel.engine_force = 0.0
