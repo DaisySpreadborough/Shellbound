@@ -1,0 +1,6 @@
+[gd_resource type="Resource" script_class="AudioTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/audio/audio_tuning.gd" id="1_audio"]
+
+[resource]
+script = ExtResource("1_audio")
