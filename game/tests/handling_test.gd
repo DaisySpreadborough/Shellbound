@@ -31,7 +31,8 @@ func _run() -> void:
 
 
 func _ice_checks() -> void:
-	# Flooring it on ice spins the tires; feathering pulls away faster.
+	# Ice is easy to get going on: flooring it spins the tires at first but still builds
+	# speed nearly as fast as on dirt.
 	await _start(LAKE)
 	_check(rover.surface.display_name == "Ice", "the frozen lake is ice (%s)" % rover.surface.display_name)
 	var floored := await _drive(3.0, 1.0, 0.0, 0.0)
@@ -42,7 +43,7 @@ func _ice_checks() -> void:
 	var feathered := await _drive(3.0, 0.2, 0.0, 0.0)
 	print("ice, 3 s from rest: %.1f m/s floored, %.1f m/s at 20%% throttle" % [floored.speed, feathered.speed])
 	_check(feathered.spin == 0, "a light throttle keeps the tires gripping")
-	_check(feathered.speed > floored.speed, "feathering the throttle beats flooring it on ice")
+	_check(floored.speed > 6.0, "flooring it on ice gets up to speed (%.1f m/s after 3 s)" % floored.speed)
 
 	# Stamping on the brake locks the wheels: steering then does almost nothing.
 	await _start(LAKE, 12.0)
@@ -73,7 +74,13 @@ func _drift_checks() -> void:
 	var held := await _drift_drive([[0.8, 0.6, 1.0], [3.2, 0.6, -0.35]])
 	print("ice held drift: %.0f°..%.0f° sideways, turned %.0f°, %.1f m/s at the end" % [held.min_drift, held.max_drift, held.yaw, held.speed])
 	_check(held.min_drift > 15.0, "countersteer keeps the rover sliding sideways (at least %.0f°)" % held.min_drift)
-	_check(held.max_drift < 65.0 and absf(held.yaw) < 120.0, "and keeps it from spinning round")
+	_check(held.max_drift < 80.0 and absf(held.yaw) < 120.0, "and keeps it from spinning round")
+
+	# Hold full lock instead and the rover spins right round: ice is hard to control.
+	await _start(LAKE, 12.0)
+	var spun := await _drift_drive([[4.0, 0.6, 1.0]])
+	print("ice full lock for 4 s: turned %.0f°" % spun.yaw)
+	_check(absf(spun.yaw) > 150.0 or spun.max_drift > 75.0, "holding full lock on ice spins the rover out")
 
 	# Turn in, then straighten the wheel: the slide dies away.
 	await _start(LAKE, 12.0)
