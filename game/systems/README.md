@@ -17,7 +17,8 @@ One folder per system from the development plan. Phases 1 and 2 have:
 | `arm/` | 9. Robot arm | `RobotArm` (three-joint arm from `art/rover/arm.glb` on the airlock roof, reaches with two-bone IK; salvage, repair with a kit, winch free for fuel), `ArmPanel` (Tab menu), `SalvageCrate`, `ArmTuning` |
 | `shelters/` | 10. Shelters | `Shelter` (drive-in garage with a bay, built by `RoadNetwork`), `ShelterScreen` (eat, repair, swap parts, map) |
 | `drone/` | 11. Drone camera | `DroneCamera` (V: short third-person flight for fuel), `DroneTuning` |
-| `effects/` | (placeholder sound and effects) | `RoverEffects` (engine, road noise, wind, tyre squeal, knocks; tyre dust and spray, air motes, cabin camera shake, visual body roll and pitch, head sway; M mutes), `PlaceholderSounds` (the loops, generated in code), `EffectsTuning` (`data/effects.tres`). Per-ground sound and dust are on each `SurfaceType` |
+| `effects/` | (effects) | `RoverEffects` (tyre dust and spray, air motes, cabin camera shake, visual body roll and pitch, head sway, knocks; adds the rover's `RoverAudio`; M mutes), `EffectsTuning` (`data/effects.tres`: engine rpm and gearbox, dust, body motion, shake). Per-ground sound and dust are on each `SurfaceType` |
+| `audio/` | (sound) | `RoverAudio` (everything heard in the cab: the engine crossfaded across seven rpm bands on and off load, starter and shut-down, turbo, gear clunks; tyres per kind of ground, slab joints, skids, ice cracks; wind, seal whistle, rattles, creaks, suspension knocks, impacts; air recycler, transponder static, low-fuel chime; arm servos, airlock, drone, fuel pump), `WorldAmbience` (the shell's bed, far-off groans, booms, howls, clanks and machines from random directions, tower hum, shelter room tone, the outside muffled through the cab), `SoundBank` (loads `game/audio/` by name), `AudioTuning` (`data/audio.tres`). Buses in `default_bus_layout.tres`: Vehicle, World (its low-pass is the cab wall), Cabin, and a limiter on Master |
 | `region/` | Procedural map (prototype) | `RegionGenerator` (seed -> `RegionPlan`: towers, one secretly true, shelters sparser toward towers, a road graph with 2-4 links each and two ways into every tower, ice, depots on links longer than a tank, validation and reseeding), `RegionPlan` (the map as data and the ground's height anywhere), `RegionWorld` (streams terrain chunks on worker threads, roads, shelters, depots and towers around the rover; floating origin; planet curvature; sky towers), `FuelDepot` (pump, never refills), `TowerSite` + `TowerModel`, `RegionChart` (shelter map, shows the seed), `SeedPanel` (F6), `RegionSeed` (shareable codes), `RegionTuning` (`data/region.tres`, `data/region_test.tres` quarter scale) |
 | `boot/` | (startup) | `ClassCacheCheck` autoload: stops with a clear message if Godot's class_name cache is stale after a pull |
 | `wheel/` | 2. Cabin camera and controls | Racing wheels: `WheelManager` autoload, `WheelProfile`, `WheelForceFeedback`, `WheelSetup` (F1) |
@@ -55,3 +56,14 @@ Visuals (see the visual pipeline plan):
 - Environment shaders and art live in `game/art/` (`art/environment/` has the shell sky, wet road and shared noise).
 - The test track's look is in its `WorldEnvironment` and `levels/test_track/scenery.gd` (hills, tower, bollards, mist; visual only, no collision).
 - Screenshots for comparing passes: `godot --path game --script res://tools/capture_shots.gd -- <out_dir> [low|medium|high]` (needs a real renderer, not `--headless`).
+
+Sound:
+
+- Every sound is generated, not recorded: `art/audio/make_sounds.py` (numpy, scipy, numba, soundfile)
+  writes the Ogg files in `game/audio/`. The engine is a model of a cross-plane V8 fired one cylinder
+  at a time through its exhaust pipes and heard through the cab (`art/audio/sb_engine.py`); the rest
+  is in `art/audio/sb_sounds.py`. Change a sound there and regenerate it; loudness in game is set in
+  `data/audio.tres`.
+- To hear the game without playing it: `godot --path game --write-movie out.avi --fixed-fps 30
+  --resolution 960x540 --script res://tools/record_audio_demo.gd -- route|track|all` (needs a real
+  renderer: on Linux without a GPU, `xvfb-run` and `--rendering-driver opengl3`).
