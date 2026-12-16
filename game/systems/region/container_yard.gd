@@ -35,19 +35,27 @@ const RAIL_MARGIN := 7.6
 const LANE := 12.0
 const RAIL_PIECE := 32.0
 const ROBOT_STEP := 16.0
-## Greys with a hint of colour, one picked per box.
-const TINTS := [Color(0.58, 0.58, 0.6), Color(0.48, 0.49, 0.52), Color(0.62, 0.6, 0.56),
-	Color(0.52, 0.54, 0.58), Color(0.42, 0.42, 0.45), Color(0.58, 0.52, 0.48)]
+## Paint colours, one picked per box.
+const TINTS := PropLibrary.CONTAINER_TINTS
+## Size of the Container model the boxes are drawn with (PropLibrary).
+const MODEL := Vector3(60.95, 12.95, 12.2)
 
 
-## What one chunk's yard holds. Buffers are MultiMesh buffers (TRANSFORM_3D with colours:
-## 16 floats an instance) for unit boxes/cylinders; colliders are [Transform3D, Vector3
-## size, is_cylinder]; robots are dictionaries for YardRobot.
+## What one chunk's yard holds. Buffers are MultiMesh buffers (TRANSFORM_3D with custom
+## data: 16 floats an instance; custom rgb is a paint tint, a a wear amount):
+## - boxes: containers. Near the rover one instance per box, sized like PropLibrary's
+##   60.95 x 12.95 x 12.2 Container; further out one instance per stack (stretched up).
+## - tanks: storage tanks, PropLibrary's Tank (r 25, h 34) scaled to each one.
+## - parts: everything else, by part name (see part_mesh()): sheds and their docks,
+##   roofs, vents and downpipes.
+## - rails, beds: one 32 m (or shorter) piece each of crane rail and its concrete bed.
+## Colliders are [Transform3D, Vector3 size, is_cylinder]; robots are dictionaries for
+## YardRobot.
 static func layout(plan: RegionPlan, key: Vector2i, heights: PackedFloat32Array, cell: float, near: bool) -> Dictionary:
 	var t := plan.tuning
 	var c := t.chunk_size_m
 	var out := {kind = Kind.EMPTY, boxes = PackedFloat32Array(), tanks = PackedFloat32Array(),
-		rails = PackedFloat32Array(), beds = PackedFloat32Array(), colliders = [], robots = []}
+		rails = PackedFloat32Array(), beds = PackedFloat32Array(), parts = {}, colliders = [], robots = []}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([plan.seed_int, key.x, key.y, "yard"])
 	var roll := rng.randf()
@@ -210,10 +218,13 @@ static func _push(buf: PackedFloat32Array, xf: Transform3D, col: Color) -> void:
 		b.x.z, b.y.z, b.z.z, xf.origin.z, col.r, col.g, col.b, col.a])
 
 
-## A unit box stretched to `size` (along u, up, along v), centred at `centre`.
-static func _box(yard: Dictionary, centre: Vector3, size: Vector3) -> Transform3D:
-	var bu := _u_dir(yard) * size.x
-	var bv := (Vector3.BACK if yard.along_x else Vector3.RIGHT) * size.z
+## A mesh's local x along u, y up, z along v, scaled by `size`, centred at `centre`.
+## `flip` turns it end for end (half a turn about y).
+static func _box(yard: Dictionary, centre: Vector3, size: Vector3, flip := false) -> Transform3D:
+	var f := -1.0 if flip else 1.0
+	var bu := _u_dir(yard) * size.x * f
+	# Keep the basis right-handed: x along u, z = x cross y.
+	var bv := bu.normalized().cross(Vector3.UP) * size.z
 	return Transform3D(Basis(bu, Vector3.UP * size.y, bv), centre)
 
 
@@ -247,7 +258,9 @@ static func _containers(yard: Dictionary, rng: RandomNumberGenerator, near: bool
 				# a chunk lay out the same stacks.
 				var tints: Array[Color] = []
 				for k in 4:
-					tints.append(TINTS[rng.randi() % TINTS.size()])
+					var c: Color = TINTS[rng.randi() % TINTS.size()]
+					c.a = rng.randf()
+					tints.append(c)
 				var tint := tints[0]
 				if stack == 0 or not _clear(yard, cu, v, box.x, box.z):
 					continue
@@ -261,10 +274,12 @@ static func _containers(yard: Dictionary, rng: RandomNumberGenerator, near: bool
 					for k in stack:
 						var col := tints[k]
 						var centre := Vector3(p.x, base + box.y * (k + 0.5) + k * 0.1, p.y)
-						_push(out.boxes, _box(yard, centre, box - Vector3(0.0, 0.05, 0.0)), col)
+						# Every other box turned end for end, so the doors face both ways.
+						var flip := (slot + row + k) % 3 == 0
+						_push(out.boxes, _box(yard, centre, (box - Vector3(0.0, 0.05, 0.0)) / MODEL, flip), col)
 				else:
 					var centre := Vector3(p.x, base + box.y * stack * 0.5, p.y)
-					_push(out.boxes, _box(yard, centre, Vector3(box.x, box.y * stack, box.z)), tint)
+					_push(out.boxes, _box(yard, centre, Vector3(box.x, box.y * stack, box.z) / MODEL), tint)
 				var sz := Vector3(box.x, box.y * stack + stack * 0.1, box.z)
 				out.colliders.append([_box_xf(yard, Vector3(p.x, base + sz.y * 0.5, p.y)), sz, false])
 			slot += 1
@@ -347,13 +362,104 @@ static func _warehouses(yard: Dictionary, rng: RandomNumberGenerator, out: Dicti
 			if rng.randf() > 0.12 and _clear(yard, cu, cv, size.x, size.z):
 				var p := _xz(yard, cu, cv)
 				var base := minf(minf(_height(yard, _xz(yard, u, v)), _height(yard, _xz(yard, u + size.x, v + size.z))), _height(yard, p)) - 0.5
-				var tint := Color(0.6, 0.6, 0.6).lerp(Color(0.5, 0.52, 0.55), rng.randf())
-				_push(out.boxes, _box(yard, Vector3(p.x, base + size.y * 0.5, p.y), size), tint)
-				# A darker roof cap, so the sheds read as buildings from above.
-				_push(out.boxes, _box(yard, Vector3(p.x, base + size.y + 0.6, p.y), Vector3(size.x + 2.0, 1.2, size.z + 2.0)), Color(0.34, 0.34, 0.37))
+				var parts := shed_parts(Vector3(p.x, base, p.y), size, yard.along_x, rng.randf())
+				for k: String in parts:
+					if not out.parts.has(k):
+						out.parts[k] = PackedFloat32Array()
+					(out.parts[k] as PackedFloat32Array).append_array(parts[k])
 				out.colliders.append([_box_xf(yard, Vector3(p.x, base + size.y * 0.5, p.y)), size, false])
 			v += size.z + lane
 		u += size.x + lane
+
+
+## One shed's pieces as MultiMesh buffers by part name: clad walls on a concrete plinth,
+## a gabled roof with vents along the ridge, loading docks down both long sides, eaves
+## and downpipes. `foot` is the centre of its footprint at ground level; `size` is along
+## its length (u), up, and across (v). Static so tools can draw one on its own.
+static func shed_parts(foot: Vector3, size: Vector3, along_x: bool, roll: float) -> Dictionary:
+	var out := {}
+	var ux := Vector3.RIGHT if along_x else Vector3.BACK
+	var vz := ux.cross(Vector3.UP)  # across the shed, right-handed with ux and up
+	var tint: Color = PropLibrary.PALE_TINTS[int(roll * 97.0) % PropLibrary.PALE_TINTS.size()]
+	tint.a = roll
+	var plain := Color(1, 1, 1, roll)
+	var at := func(u: float, y: float, v: float) -> Vector3:
+		return foot + ux * u + Vector3.UP * y + vz * v
+	var put := func(part: String, centre: Vector3, scale: Vector3, x_dir: Vector3, col: Color) -> void:
+		if not out.has(part):
+			out[part] = PackedFloat32Array()
+		var z_dir := x_dir.cross(Vector3.UP)
+		_push(out[part], Transform3D(Basis(x_dir * scale.x, Vector3.UP * scale.y, z_dir * scale.z), centre), col)
+	# Walls, plinth, eaves band.
+	put.call("shed_wall", at.call(0.0, size.y * 0.5, 0.0), size, ux, tint)
+	put.call("plinth", at.call(0.0, 1.6, 0.0), Vector3(size.x + 0.8, 3.2, size.z + 0.8), ux, plain)
+	put.call("steel", at.call(0.0, size.y - 0.6, 0.0), Vector3(size.x + 1.2, 1.4, size.z + 1.2), ux, plain)
+	# Roof: a low gable along the length, overhanging the eaves.
+	var rise := size.z * 0.12
+	put.call("shed_roof", at.call(0.0, size.y + 0.1, 0.0), Vector3(size.x + 3.0, rise, size.z + 3.0), ux, plain)
+	var vents := int(size.x / 32.0)
+	for k in vents:
+		var u := -size.x * 0.5 + (k + 0.5) * size.x / vents
+		put.call("vent", at.call(u, size.y + rise - 0.6, 0.0), Vector3(1.6, 1.6, 1.6), ux, plain)
+	# Docks down both long sides, a gap at each end; every few one is left out.
+	var docks := int((size.x - 30.0) / 18.0)
+	for side: float in [-1.0, 1.0]:
+		var face := vz * side
+		for k in docks:
+			if (k * 7 + int(roll * 13.0) + int(side)) % 5 == 0:
+				continue
+			var u := -size.x * 0.5 + 15.0 + (k + 0.5) * (size.x - 30.0) / docks
+			# The Dock model faces +Z; turn it so +Z points out of this wall.
+			put.call("dock", at.call(u, 0.0, side * size.z * 0.5), Vector3.ONE, face.cross(Vector3.UP) * -1.0, plain)
+		# Downpipes at the corners and between the docks.
+		for f: float in [-0.5, -0.17, 0.17, 0.5]:
+			var u := size.x * f - signf(f) * 0.8
+			put.call("downpipe", at.call(u, 0.0, side * (size.z * 0.5 + 0.1)), Vector3(1.0, size.y, 1.0), face.cross(Vector3.UP) * -1.0, plain)
+	return out
+
+
+static var _meshes := {}
+
+
+## The mesh a yard part is drawn with (shared).
+static func part_mesh(part: String) -> Mesh:
+	match part:
+		"container":
+			return PropLibrary.mesh("Container")
+		"container_far":
+			# Light model: its corrugation is drawn into the normals; stacks get seams.
+			return PropLibrary.mesh("ContainerFar", {corrugate = 1.39, seam_up = 12.95})
+		"container_box":
+			# Lightest: a plain box the container's size, for the far yards.
+			var key := "container_box"
+			if not _meshes.has(key):
+				var b := BoxMesh.new()
+				b.size = MODEL - Vector3(0.6, 0.1, 0.5)
+				b.material = PropLibrary.material("w_paint", {corrugate = 1.39, seam_up = 12.95,
+					obj_top = b.size.y * 0.5, obj_bottom = -b.size.y * 0.5})
+				_meshes[key] = b
+			return _meshes[key]
+		"tank":
+			return PropLibrary.mesh("Tank", {seam_up = 2.4})
+		"tank_far":
+			return PropLibrary.mesh("TankFar", {seam_up = 2.4})
+		"shed_wall":
+			return PropLibrary.box("w_cladding", {instance_tint = true, seam_across = 12.0, seam_up = 0.0,
+				obj_top = 0.5, obj_bottom = -0.5})
+		"plinth":
+			return PropLibrary.box("w_concrete", {seam_across = 6.0})
+		"steel":
+			return PropLibrary.box("w_steel", {streak_amount = 0.0})
+		"shed_roof":
+			return PropLibrary.mesh("ShedRoof")
+		"vent":
+			return PropLibrary.mesh("Vent")
+		"dock":
+			return PropLibrary.mesh("Dock")
+		"downpipe":
+			return PropLibrary.mesh("Downpipe")
+	push_error("ContainerYard: no mesh for part %s" % part)
+	return BoxMesh.new()
 
 
 static func _tanks(yard: Dictionary, rng: RandomNumberGenerator, out: Dictionary) -> void:
@@ -363,12 +469,15 @@ static func _tanks(yard: Dictionary, rng: RandomNumberGenerator, out: Dictionary
 	while u + r <= yard.size - EDGE:
 		var v := EDGE + r
 		while v + r <= yard.size - EDGE:
-			if rng.randf() > 0.18 and _clear(yard, u, v, r * 2.0, r * 2.0):
+			if rng.randf() > 0.18 and _clear(yard, u, v, r * 2.0 + 8.0, r * 2.0 + 8.0):
 				var h := rng.randf_range(24.0, 44.0)
 				var p := _xz(yard, u, v)
 				var base := _height(yard, p) - 0.8
-				var tint := Color(0.66, 0.65, 0.63).lerp(Color(0.55, 0.56, 0.6), rng.randf())
-				_push(out.tanks, Transform3D(Basis.from_scale(Vector3(r * 2.0, h, r * 2.0)), Vector3(p.x, base + h * 0.5, p.y)), tint)
+				var tint: Color = PropLibrary.PALE_TINTS[rng.randi() % PropLibrary.PALE_TINTS.size()]
+				tint.a = rng.randf()
+				# Turned at random, so the stairs and pipes don't all line up.
+				var turn := Basis(Vector3.UP, rng.randf() * TAU)
+				_push(out.tanks, Transform3D(turn * Basis.from_scale(Vector3(r / 25.0, h / 34.0, r / 25.0)), Vector3(p.x, base + h * 0.5, p.y)), tint)
 				out.colliders.append([Transform3D(Basis.IDENTITY, Vector3(p.x, base + h * 0.5, p.y)), Vector3(r, h, r), true])
 			v += pitch
 		u += pitch

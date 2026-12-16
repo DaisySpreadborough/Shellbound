@@ -15,7 +15,9 @@ static func dome_radius(r: float) -> float:
 
 
 ## A new "Tower" node, its base at the origin. `crown_seed` varies the spires.
-static func build(r: float, h: float, crown_seed := 3) -> Node3D:
+## `roof_h` is the roof's height (the sky's roof_height) and `env` the level's
+## Environment, so the trunk can match the sky's picture of it exactly.
+static func build(r: float, h: float, crown_seed := 3, roof_h := 6000.0, env: Environment = null) -> Node3D:
 	var tower := Node3D.new()
 	tower.name = "Tower"
 	var metal := StandardMaterial3D.new()
@@ -44,22 +46,19 @@ static func build(r: float, h: float, crown_seed := 3) -> Node3D:
 	ring_lights.height = 3.0
 	_part(tower, ring_lights, Vector3(0, r * 0.55, 0), lights)
 
-	# The trunk, open at the top where the sky takes over.
+	# The trunk, open at the top where the sky takes over. It's shaded the way the sky
+	# paints the trunk above it, so the join can't be seen.
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = r
 	trunk.bottom_radius = r * 1.25
 	trunk.height = h
-	trunk.radial_segments = 24
+	trunk.radial_segments = 96
+	trunk.rings = 24
 	trunk.cap_top = false
-	_part(tower, trunk, Vector3(0, h / 2.0, 0), metal)
-	# Lit seams up the trunk and rings of windows.
-	var seam := BoxMesh.new()
-	seam.size = Vector3(4.0, h, 4.0)
-	for i in 12:
-		var a := TAU * i / 12.0
-		_part(tower, seam, Vector3(sin(a) * r * 1.12, h / 2.0, cos(a) * r * 1.12), lights)
+	_part(tower, trunk, Vector3(0, h / 2.0, 0), trunk_material(h, roof_h, env))
+	# Lit window rings low on the trunk only (higher up they'd mark where it ends).
 	var y := 180.0
-	while y < h:
+	while y < h * 0.3:
 		var band := CylinderMesh.new()
 		var br := lerpf(r * 1.25, r, y / h) + 1.5
 		band.top_radius = br
@@ -84,6 +83,24 @@ static func build(r: float, h: float, crown_seed := 3) -> Node3D:
 		s.radial_segments = 6
 		_part(tower, s, Vector3(sin(a) * d, r * 0.4 + sh / 2.0, cos(a) * d), metal)
 	return tower
+
+
+## The trunk's material: the sky's own colours for it (shell_sky.gdshader's defaults,
+## which no level overrides) and the fog share the sky gets from `env`.
+static func trunk_material(h: float, roof_h: float, env: Environment) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://art/world/tower_trunk.gdshader")
+	var sky := preload("res://art/environment/shell_sky.gdshader").get_rid()
+	for p: StringName in [&"tower_color", &"tower_shadow_color", &"tower_light_color", &"haze_color",
+			&"sky_energy", &"tower_flare", &"spread_distance"]:
+		m.set_shader_parameter(p, RenderingServer.shader_get_parameter_default(sky, p))
+	m.set_shader_parameter(&"roof_height", roof_h)
+	m.set_shader_parameter(&"base_offset", h * 0.5)
+	m.set_shader_parameter(&"detail_top", h * 0.45)
+	if env and env.fog_enabled:
+		m.set_shader_parameter(&"fog_color", env.fog_light_color * env.fog_light_energy)
+		m.set_shader_parameter(&"fog_sky_affect", env.fog_sky_affect)
+	return m
 
 
 static func _part(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material) -> void:
