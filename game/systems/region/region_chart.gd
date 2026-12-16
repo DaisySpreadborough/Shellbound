@@ -8,6 +8,7 @@ extends Control
 
 const ROAD_COLOR := Color("b98cff")
 const ICE_COLOR := Color("cfe9f5")
+const HEAT_COLOR := Color("ff8a3d")
 const SHELTER_COLOR := Color("f4a259")
 const DEPOT_COLOR := Color("7fd8f0")
 const DRY_COLOR := Color("ff7a59")
@@ -110,6 +111,22 @@ func _draw() -> void:
 			for k in range(r.ice_from, r.ice_to + 1):
 				ice.append(to_chart(pts[k]))
 			draw_polyline(ice, ICE_COLOR, width + 1.0, true)
+		if r.heat_from >= 0:
+			var heat := PackedVector2Array()
+			for k in range(r.heat_from, r.heat_to + 1):
+				heat.append(to_chart(pts[k]))
+			draw_polyline(heat, HEAT_COLOR, width + 1.0, true)
+	# Halls on charted ground: freezers and ovens, as their footprints.
+	for h in plan.halls:
+		if not is_charted(h.centre):
+			continue
+		var half: Vector2 = h.half
+		var corners := PackedVector2Array()
+		for c: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]:
+			corners.append(to_chart(RegionPlan.hall_to_map(h, c * half)))
+		var col := ICE_COLOR if h.kind == RegionPlan.HallKind.FREEZER else HEAT_COLOR
+		draw_colored_polygon(corners.slice(0, 4), Color(col, 0.25))
+		draw_polyline(corners, col, 1.5, true)
 	# Depots seen.
 	for i: int in seen_depots:
 		var d: Dictionary = plan.depots[i]
@@ -155,8 +172,8 @@ func _draw() -> void:
 	var y := size.y - 18.0
 	draw_line(Vector2(size.x - 20 - bar_m * _scale, y), Vector2(size.x - 20, y), Color(1, 1, 1, 0.7), 2.0)
 	draw_string(font, Vector2(size.x - 20 - bar_m * _scale, y - 6), "%d km" % roundi(bar_m / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.7))
-	y = size.y - 75.0
-	for item in [["road", ROAD_COLOR], ["ice", ICE_COLOR], ["fuel depot", DEPOT_COLOR], ["dry depot", DRY_COLOR]]:
+	y = size.y - 92.0
+	for item in [["road", ROAD_COLOR], ["freezer (ice)", ICE_COLOR], ["oven (heat)", HEAT_COLOR], ["fuel depot", DEPOT_COLOR], ["dry depot", DRY_COLOR]]:
 		draw_line(Vector2(14, y), Vector2(34, y), item[1], 4.0)
 		draw_string(font, Vector2(42, y + 5), item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.7))
 		y += 17.0
