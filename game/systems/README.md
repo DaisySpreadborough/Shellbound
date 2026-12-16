@@ -18,6 +18,7 @@ One folder per system from the development plan. Phases 1 and 2 have:
 | `shelters/` | 10. Shelters | `Shelter` (drive-in garage with a bay, built by `RoadNetwork`), `ShelterScreen` (eat, repair, swap parts, map) |
 | `drone/` | 11. Drone camera | `DroneCamera` (V: short third-person flight for fuel), `DroneTuning` |
 | `effects/` | (placeholder sound and effects) | `RoverEffects` (engine, road noise, wind, tyre squeal, knocks; tyre dust and spray, air motes, cabin camera shake, visual body roll and pitch, head sway; M mutes), `PlaceholderSounds` (the loops, generated in code), `EffectsTuning` (`data/effects.tres`). Per-ground sound and dust are on each `SurfaceType` |
+| `region/` | Procedural map (prototype) | `RegionGenerator` (seed -> `RegionPlan`: towers, one secretly true, shelters sparser toward towers, a road graph with 2-4 links each and two ways into every tower, ice, depots on links longer than a tank, validation and reseeding), `RegionPlan` (the map as data and the ground's height anywhere), `RegionWorld` (streams terrain chunks on worker threads, roads, shelters, depots and towers around the rover; floating origin; planet curvature; sky towers), `FuelDepot` (pump, never refills), `TowerSite` + `TowerModel`, `RegionChart` (shelter map, shows the seed), `SeedPanel` (F6), `RegionSeed` (shareable codes), `RegionTuning` (`data/region.tres`, `data/region_test.tres` quarter scale) |
 | `boot/` | (startup) | `ClassCacheCheck` autoload: stops with a clear message if Godot's class_name cache is stale after a pull |
 | `wheel/` | 2. Cabin camera and controls | Racing wheels: `WheelManager` autoload, `WheelProfile`, `WheelForceFeedback`, `WheelSetup` (F1) |
 
@@ -36,9 +37,14 @@ Rules of thumb:
   or something is badly worn.
 - Carried weight goes through `Rover.set_load(key, kg)` (`&"cargo"`, `&"parts"`).
 
-Levels:
+Levels (F4 cycles region -> route -> test track):
 
-- `levels/route/` is the main scene: the Phase 2 leg from Shelter 7 to Shelter 12. Its road
+- `levels/region/` is the main scene: a generated region from a seed (procedural map prototype).
+  F6 shows the seed and plays another; `-- --seed=KT4-MZ8 --test-scale` on the command line.
+  The world curves with the planet (`art/environment/curve.gdshaderinc`, shader globals
+  `sb_curve_radius` and `sb_origin`, both 0 outside the region so other levels are unchanged).
+  Screenshots: `godot --path game --script res://tools/capture_region.gd -- <out_dir> [seed] [quality]`.
+- `levels/route/` is the hand-built Phase 2 leg from Shelter 7 to Shelter 12. Its road
   graph is `data/routes/slice.tres`; the start fuel is on the Route node.
 - `levels/test_track/` is the tuning ground. Wear and damage are off there and the cargo hold
   starts empty, so the rover drives exactly as tuned. F4 switches between the two.

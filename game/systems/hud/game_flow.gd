@@ -26,7 +26,7 @@ enum State { DRIVING, PAUSED, WON, LOST, SHELTER }
 ## When true, T / Y rights the rover with the robot arm, which costs fuel and takes time.
 ## When false (test track) it's a free, instant winch.
 @export var recovery_uses_arm := false
-## F4 switches to this level (the test track and the route point at each other).
+## F4 switches to this level (generated region -> route -> test track -> region).
 @export_file("*.tscn") var other_level := ""
 
 var state := State.DRIVING
@@ -68,8 +68,7 @@ func _ready() -> void:
 		hud.quit_pressed.connect(func(): get_tree().quit())
 	for node in get_tree().get_nodes_in_group(&"goal"):
 		if node is GoalZone and get_parent().is_ancestor_of(node):
-			_goals.append(node)
-			node.reached.connect(_on_goal_reached.bind(node))
+			add_goal(node)
 	if hud and not _goals.is_empty():
 		hud.set_goal(_goals[0])
 	if hud and not intro_prompt.is_empty():
@@ -118,6 +117,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		return
 	viewport.set_input_as_handled()
+
+
+## Win the run when the rover reaches this GoalZone (ones the level adds after starting,
+## such as a generated region's tower ramp).
+func add_goal(goal: GoalZone) -> void:
+	if goal in _goals:
+		return
+	_goals.append(goal)
+	goal.reached.connect(_on_goal_reached.bind(goal))
+	goal.tree_exiting.connect(func(): _goals.erase(goal))
 
 
 ## Pause or resume: stops physics, lets go of the racing wheel, frees the mouse.
@@ -185,6 +194,10 @@ func enter_shelter(shelter: Shelter) -> void:
 		leg_completed.emit(leg_from, shelter)
 	elif leg_from == null:
 		lines.append("You start here. Check the rover, eat, pick your parts and read the map, then drive to the next shelter.")
+	if shelter.free_fuel:
+		var added := _fuel.refuel(_fuel.tuning.capacity_l)
+		if added > 0.05:
+			lines.append("The shelter pump fills the tank: %.1f L." % added)
 	if cargo:
 		var pantry := shelter.unload_pantry(cargo)
 		if not pantry.is_empty():
@@ -214,7 +227,6 @@ func leave_shelter() -> void:
 	_shelter = null
 
 
-## Load another level (F4: test track <-> route).
 ## The driver leaves and boards through the airlock at the back of the cab.
 func _set_airlock(open: bool) -> void:
 	var body := rover.get_node_or_null(^"Body/Exterior") as RoverBody
@@ -222,6 +234,7 @@ func _set_airlock(open: bool) -> void:
 		body.set_airlock_open(open)
 
 
+## Load another level (F4).
 func switch_level() -> void:
 	if get_tree().paused:
 		_freeze(false)

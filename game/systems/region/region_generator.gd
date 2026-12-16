@@ -1,0 +1,553 @@
+class_name RegionGenerator
+extends RefCounted
+## Builds a RegionPlan from a seed, in passes (see the gameplay structure doc):
+##   1. towers   at least four, about 31 km apart; one is secretly the true tower
+##   2. shelters scattered, sparser nearer the towers; a base shelter at every tower foot
+##   3. roads    a Delaunay graph thinned to 2-4 links a shelter, meandering, with heights
+##   4. links    icy stretches in broken country and nearer the towers
+##   5. depots   off the road along every link longer than one stock tank
+##   6. validate every shelter reachable, every tower by two routes; else reseed
+## The same seed text gives the same plan on every machine.
+
+const MAX_ATTEMPTS := 24
+const TOWER_LETTERS := "ABCDEFGH"
+## Rough economy used to size required depots (FuelTuning.nominal_m_per_l).
+const METRES_PER_LITRE := 100.0
+const STOCK_TANK_L := 45.0
+
+var _t: RegionTuning
+var _rng := RandomNumberGenerator.new()
+
+
+static func generate(seed_text: String, tuning: RegionTuning) -> RegionPlan:
+	var gen := RegionGenerator.new()
+	gen._t = tuning
+	var base := RegionSeed.to_int(seed_text)
+	for attempt in MAX_ATTEMPTS:
+		var plan := RegionPlan.new(tuning, RegionSeed.format(seed_text), base + attempt * 7919)
+		plan.attempts = attempt
+		var why := gen._build(plan)
+		if why.is_empty():
+			return plan
+		print_verbose("Region seed %s attempt %d rejected: %s" % [seed_text, attempt, why])
+	push_error("RegionGenerator: no valid map for seed %s" % seed_text)
+	return null
+
+
+## Runs every pass. Returns "" when the plan is valid, else why it was rejected.
+func _build(plan: RegionPlan) -> String:
+	_rng.seed = plan.seed_int
+	_place_towers(plan)
+	_place_shelters(plan)
+	if plan.start_shelter < 0:
+		return "no open land for a start shelter"
+	var why := _link_shelters(plan)
+	if not why.is_empty():
+		return why
+	_shape_roads(plan)
+	_add_ramps(plan)
+	_add_ice(plan)
+	_place_depots(plan)
+	_index(plan)
+	_settle_depots(plan)
+	return _validate(plan)
+
+
+# 1. Towers ---------------------------------------------------------------------------
+
+func _place_towers(plan: RegionPlan) -> void:
+	var n := _t.tower_count
+	var s := _t.s(_t.tower_spacing_m)
+	var cols := ceili(sqrt(float(n)))
+	# A staggered grid: every tower is one spacing from its neighbours.
+	var spots := PackedVector2Array()
+	var row := 0
+	while spots.size() < n:
+		for c in cols:
+			if spots.size() >= n:
+				break
+			spots.append(Vector2(c * s + (s * 0.5 if row % 2 == 1 else 0.0), row * s * 0.866))
+		row += 1
+	var centre := Vector2.ZERO
+	for p in spots:
+		centre += p
+	centre /= spots.size()
+	var turn := _rng.randf() * TAU
+	var points := PackedVector2Array()
+	for p in spots:
+		var j := Vector2(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0)) * _t.tower_jitter * s
+		points.append(((p - centre) + j).rotated(turn))
+	plan.set_tower_points(points)
+	plan.true_tower = _rng.randi_range(0, n - 1)
+	var r := Rect2(points[0], Vector2.ZERO)
+	for p in points:
+		r = r.expand(p)
+	plan.bounds = r.grow(_t.s(_t.region_margin_m))
+	for i in n:
+		plan.towers.append({name = "Tower %s" % TOWER_LETTERS[i], pos = points[i],
+			height = plan.hills_at(points[i]), base_shelter = -1, ramp = Vector2.ZERO,
+			ramp_height = 0.0, is_true = i == plan.true_tower})
+
+
+# 2. Shelters -------------------------------------------------------------------------
+
+func _place_shelters(plan: RegionPlan) -> void:
+	var centre := plan.bounds.get_center()
+	var points := PackedVector2Array()
+	# A base shelter at each tower's foot, on the side facing the middle of the region.
+	for ti in plan.towers.size():
+		var tower: Dictionary = plan.towers[ti]
+		var out: Vector2 = (centre - tower.pos).normalized()
+		if out.is_zero_approx():
+			out = Vector2.RIGHT
+		out = out.rotated(_rng.randf_range(-0.6, 0.6))
+		# Not scaled: the tower's foundation is the same size at every scale.
+		var p: Vector2 = tower.pos + out * _t.base_shelter_distance_m
+		tower.base_shelter = plan.shelters.size()
+		tower.ramp = tower.pos + out * (_dome_radius() + 70.0)
+		plan.shelters.append({label = "%s base" % tower.name, pos = p, height = 0.0,
+			zone = RegionPlan.Zone.BASE, tower = ti, links = []})
+		points.append(p)
+	# Dart throwing with a spacing that grows toward the towers.
+	var cell := _t.s(_t.open_spacing_m) * 0.5
+	var grid := {}
+	var max_space := _t.s(_t.approach_spacing_m)
+	var reach := ceili(max_space / cell)
+	var candidates := maxi(int(_t.shelter_candidates * clampf(_t.scale * 4.0, 0.25, 1.0)), 2000)
+	for k in candidates:
+		var p := Vector2(_rng.randf_range(plan.bounds.position.x, plan.bounds.end.x),
+			_rng.randf_range(plan.bounds.position.y, plan.bounds.end.y))
+		var space := plan.spacing_at(p)
+		if space == INF:
+			continue
+		space *= 0.78
+		var g := Vector2i(floori(p.x / cell), floori(p.y / cell))
+		var ok := true
+		for dj in range(-reach, reach + 1):
+			for di in range(-reach, reach + 1):
+				for q: Vector2 in grid.get(g + Vector2i(di, dj), []):
+					if q.distance_to(p) < space:
+						ok = false
+						break
+				if not ok:
+					break
+			if not ok:
+				break
+		# Keep clear of the base shelters too.
+		if ok:
+			for i in plan.towers.size():
+				if points[i].distance_to(p) < space:
+					ok = false
+		if not ok:
+			continue
+		if not grid.has(g):
+			grid[g] = []
+		grid[g].append(p)
+		points.append(p)
+		plan.shelters.append({label = "", pos = p, height = 0.0, zone = plan.zone_at(p), tower = -1, links = []})
+	# Number the ordinary shelters in a shuffled order, so numbers say nothing about place.
+	var numbers: Array[int] = []
+	for i in range(plan.towers.size(), plan.shelters.size()):
+		numbers.append(i - plan.towers.size() + 1)
+	_shuffle(numbers)
+	for i in range(plan.towers.size(), plan.shelters.size()):
+		plan.shelters[i].label = "Shelter %d" % numbers[i - plan.towers.size()]
+	for s in plan.shelters:
+		s.height = plan.hills_at(s.pos)
+	# Start: an open-land shelter in the middle of the towers, so every tower is a fair
+	# first guess and none is obviously nearest.
+	var middle := Vector2.ZERO
+	for t in plan.towers:
+		middle += t.pos
+	middle /= plan.towers.size()
+	var picks: Array[int] = []
+	var nearest := -1
+	for i in range(plan.towers.size(), plan.shelters.size()):
+		var s: Dictionary = plan.shelters[i]
+		if s.zone != RegionPlan.Zone.OPEN:
+			continue
+		if s.pos.distance_to(middle) < _t.s(_t.tower_spacing_m) * 0.3:
+			picks.append(i)
+		if nearest < 0 or s.pos.distance_to(middle) < plan.shelters[nearest].pos.distance_to(middle):
+			nearest = i
+	plan.start_shelter = picks[_rng.randi_range(0, picks.size() - 1)] if not picks.is_empty() else nearest
+
+
+# 3. Road graph -----------------------------------------------------------------------
+
+func _dome_radius() -> float:
+	return _t.tower_radius_m * 3.2
+
+
+func _link_shelters(plan: RegionPlan) -> String:
+	var pts := PackedVector2Array()
+	for s in plan.shelters:
+		pts.append(s.pos)
+	var tris := Geometry2D.triangulate_delaunay(pts)
+	if tris.is_empty():
+		return "triangulation failed"
+	var seen := {}
+	var edges: Array = []  # [length, a, b]
+	for k in range(0, tris.size(), 3):
+		for e in 3:
+			var a := tris[k + e]
+			var b := tris[k + (e + 1) % 3]
+			var key := Vector2i(mini(a, b), maxi(a, b))
+			if seen.has(key):
+				continue
+			seen[key] = true
+			if _crosses_tower(plan, pts[a], pts[b]):
+				continue
+			edges.append([pts[a].distance_to(pts[b]), key.x, key.y])
+	edges.sort_custom(func(x, y): return x[0] < y[0] or (x[0] == y[0] and x[1] < y[1]))
+	# Minimum spanning tree first, so the map is joined up.
+	var parent: Array[int] = []
+	for i in pts.size():
+		parent.append(i)
+	var degree: Array[int] = []
+	degree.resize(pts.size())
+	var chosen := {}
+	for e in edges:
+		var ra := _find(parent, e[1])
+		var rb := _find(parent, e[2])
+		if ra != rb:
+			parent[ra] = rb
+			chosen[Vector2i(e[1], e[2])] = true
+			degree[e[1]] += 1
+			degree[e[2]] += 1
+	# Then the shortest other links while both ends have room, up to the local length cap.
+	for e in edges:
+		var key := Vector2i(e[1], e[2])
+		if chosen.has(key):
+			continue
+		var cap := maxf(_local_spacing(plan, e[1]), _local_spacing(plan, e[2])) * _t.max_link_factor
+		if e[0] > cap or degree[e[1]] >= _t.max_links or degree[e[2]] >= _t.max_links:
+			continue
+		chosen[key] = true
+		degree[e[1]] += 1
+		degree[e[2]] += 1
+	# Any shelter still on one link gets its shortest spare one, so there are two ways out.
+	for e in edges:
+		var key := Vector2i(e[1], e[2])
+		if chosen.has(key):
+			continue
+		if degree[e[1]] < 2 or degree[e[2]] < 2:
+			if degree[e[1]] > _t.max_links or degree[e[2]] > _t.max_links:
+				continue
+			chosen[key] = true
+			degree[e[1]] += 1
+			degree[e[2]] += 1
+	var keys := chosen.keys()
+	keys.sort()
+	for key: Vector2i in keys:
+		var ri := plan.roads.size()
+		plan.roads.append({a = key.x, b = key.y, points = PackedVector2Array(), heights = PackedFloat32Array(),
+			length = 0.0, zone = maxi(plan.shelters[key.x].zone, plan.shelters[key.y].zone),
+			ice_from = -1, ice_to = -1})
+		plan.shelters[key.x].links.append(ri)
+		plan.shelters[key.y].links.append(ri)
+	return ""
+
+
+func _local_spacing(plan: RegionPlan, si: int) -> float:
+	var s: Dictionary = plan.shelters[si]
+	if s.tower >= 0:
+		return _t.s(_t.approach_spacing_m)
+	return plan.spacing_at(s.pos)
+
+
+func _crosses_tower(plan: RegionPlan, a: Vector2, b: Vector2) -> bool:
+	var keep_out := _dome_radius() + _t.s(150.0) + 60.0
+	for t in plan.towers:
+		var c: Vector2 = t.pos
+		var ab := b - a
+		var tt := clampf((c - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		if c.distance_to(a + ab * tt) < keep_out:
+			return true
+	return false
+
+
+func _find(parent: Array[int], i: int) -> int:
+	while parent[i] != i:
+		parent[i] = parent[parent[i]]
+		i = parent[i]
+	return i
+
+
+## Meandering centre lines with heights that follow the hills gently.
+func _shape_roads(plan: RegionPlan) -> void:
+	for r in plan.roads:
+		var a: Vector2 = plan.shelters[r.a].pos
+		var b: Vector2 = plan.shelters[r.b].pos
+		_shape(plan, r, a, b, plan.shelters[r.a].height, plan.shelters[r.b].height, _t.road_meander)
+
+
+func _shape(plan: RegionPlan, r: Dictionary, a: Vector2, b: Vector2, ha: float, hb: float, meander: float) -> void:
+	var length := a.distance_to(b)
+	var side := (b - a).normalized().orthogonal()
+	# Control points: the ends, plus a few pushed sideways (none near the ends, so roads
+	# leave a shelter straight).
+	var ctrl := PackedVector2Array([a])
+	var count := clampi(int(length / _t.s(1200.0)) + 1, 1, 8)
+	for k in count:
+		var f := float(k + 1) / (count + 1)
+		var push := _rng.randf_range(-1.0, 1.0) * meander * length * sin(f * PI)
+		ctrl.append(a.lerp(b, f) + side * push)
+	ctrl.append(b)
+	# Catmull-Rom through the control points, then resample evenly.
+	var dense := PackedVector2Array()
+	for k in ctrl.size() - 1:
+		var p0 := ctrl[maxi(k - 1, 0)]
+		var p1 := ctrl[k]
+		var p2 := ctrl[k + 1]
+		var p3 := ctrl[mini(k + 2, ctrl.size() - 1)]
+		var steps := maxi(int(p1.distance_to(p2) / (_t.road_step_m * 0.5)), 2)
+		for s in steps:
+			var t := float(s) / steps
+			var t2 := t * t
+			var t3 := t2 * t
+			dense.append(0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3))
+	dense.append(b)
+	var pts := PackedVector2Array([dense[0]])
+	var since := 0.0
+	for k in range(1, dense.size()):
+		since += dense[k].distance_to(dense[k - 1])
+		if since >= _t.road_step_m or k == dense.size() - 1:
+			pts.append(dense[k])
+			since = 0.0
+	var total := 0.0
+	for k in range(1, pts.size()):
+		total += pts[k].distance_to(pts[k - 1])
+	# Heights: the hills under the road, averaged over about 400 m, eased into each end's pad.
+	var raw := PackedFloat32Array()
+	for p in pts:
+		raw.append(plan.hills_at(p))
+	var win := maxi(int(400.0 / _t.road_step_m / 2.0), 1)
+	var hs := PackedFloat32Array()
+	hs.resize(pts.size())
+	var ease := _t.pad_radius_m + _t.road_blend_m + 60.0
+	var along := 0.0
+	for k in pts.size():
+		if k > 0:
+			along += pts[k].distance_to(pts[k - 1])
+		var sum := 0.0
+		var n := 0
+		for m in range(maxi(k - win, 0), mini(k + win, pts.size() - 1) + 1):
+			sum += raw[m]
+			n += 1
+		var h := sum / n
+		h = lerpf(ha, h, smoothstep(0.0, ease, along))
+		h = lerpf(hb, h, smoothstep(0.0, ease, total - along))
+		hs[k] = h
+	r.points = pts
+	r.heights = hs
+	r.length = total
+
+
+## A short road from each tower's base shelter to the ramp at its foundation.
+func _add_ramps(plan: RegionPlan) -> void:
+	for ti in plan.towers.size():
+		var t: Dictionary = plan.towers[ti]
+		var base: Dictionary = plan.shelters[t.base_shelter]
+		t.ramp_height = base.height
+		var r := {a = t.base_shelter, b = -1, points = PackedVector2Array(), heights = PackedFloat32Array(),
+			length = 0.0, zone = RegionPlan.Zone.BASE, ice_from = -1, ice_to = -1, tower = ti}
+		_shape(plan, r, base.pos, t.ramp, base.height, base.height, 0.0)
+		plan.roads.append(r)
+
+
+# 4. Link difficulty ------------------------------------------------------------------
+
+func _add_ice(plan: RegionPlan) -> void:
+	for r in plan.roads:
+		if r.b < 0 or r.zone == RegionPlan.Zone.OPEN or _rng.randf() > _t.ice_chance:
+			continue
+		var n: int = r.points.size()
+		var from := int(n * _rng.randf_range(0.25, 0.55))
+		var to := mini(from + int(n * _rng.randf_range(0.08, 0.22)), n - 4)
+		if to - from >= 3:
+			r.ice_from = from
+			r.ice_to = to
+
+
+# 5. Depots ---------------------------------------------------------------------------
+
+func _place_depots(plan: RegionPlan) -> void:
+	var link := _t.s(_t.depot_link_m)
+	for ri in plan.roads.size():
+		var r: Dictionary = plan.roads[ri]
+		if r.b < 0:
+			continue
+		var needed := ceili(r.length / link) - 1
+		var fractions: Array[float] = []
+		for k in needed:
+			fractions.append(float(k + 1) / (needed + 1))
+		var gap: float = r.length / (needed + 1)
+		for f in fractions:
+			_depot_on(plan, ri, f, true, gap)
+		if needed == 0 and _rng.randf() < _t.spare_depot_chance:
+			_depot_on(plan, ri, _rng.randf_range(0.3, 0.7), false, gap)
+
+
+func _depot_on(plan: RegionPlan, ri: int, f: float, required: bool, gap: float) -> void:
+	var r: Dictionary = plan.roads[ri]
+	var pts: PackedVector2Array = r.points
+	var k := clampi(int(f * (pts.size() - 1)), 1, pts.size() - 2)
+	var dir := (pts[k + 1] - pts[k - 1]).normalized()
+	var side := 1.0 if _rng.randf() < 0.5 else -1.0
+	var off := _rng.randf_range(_t.depot_offset_min_m, _t.depot_offset_max_m)
+	var cap := roundf(_rng.randf_range(_t.depot_stock_min_l, _t.depot_stock_max_l))
+	# Depots a link depends on are never dry, and hold enough to carry an arriving rover
+	# over the next gap with a little spare. Extra ones may be dry.
+	var dry := not required and _rng.randf() < _t.dry_depot_chance
+	if required:
+		cap = maxf(cap, ceilf(minf(gap * 1.25 / METRES_PER_LITRE, STOCK_TANK_L)))
+	plan.depots.append({pos = pts[k] + dir.orthogonal() * side * off, height = 0.0, road = ri,
+		capacity = cap, stock = 0.0 if dry else cap, dry = dry, required = required})
+
+
+## Pads (flat ground) and the spatial index the terrain reads.
+func _index(plan: RegionPlan) -> void:
+	for s in plan.shelters:
+		plan.pads.append({pos = s.pos, height = s.height, radius = _t.pad_radius_m})
+	for t in plan.towers:
+		plan.pads.append({pos = t.ramp, height = t.ramp_height, radius = _t.pad_radius_m})
+	var reach := _t.road_width_m / 2.0 + _t.road_flat_m + _t.road_blend_m
+	var c := _t.chunk_size_m
+	for ri in plan.roads.size():
+		var r: Dictionary = plan.roads[ri]
+		var pts: PackedVector2Array = r.points
+		for si in pts.size() - 1:
+			var lo := plan.chunk_key_of(Vector2(minf(pts[si].x, pts[si + 1].x), minf(pts[si].y, pts[si + 1].y)) - Vector2(reach, reach))
+			var hi := plan.chunk_key_of(Vector2(maxf(pts[si].x, pts[si + 1].x), maxf(pts[si].y, pts[si + 1].y)) + Vector2(reach, reach))
+			for j in range(lo.y, hi.y + 1):
+				for i in range(lo.x, hi.x + 1):
+					var key := Vector2i(i, j)
+					if not plan.chunk_segments.has(key):
+						plan.chunk_segments[key] = PackedInt32Array()
+					var arr: PackedInt32Array = plan.chunk_segments[key]
+					arr.append(ri)
+					arr.append(si)
+					plan.chunk_segments[key] = arr
+		# Pieces of road mesh, cut where the road crosses into another chunk (so a chunk's
+		# roads, and their collision, arrive with it), every 32 points, and where ice
+		# starts and stops.
+		var cuts: Array[int] = [0]
+		var run := 0
+		for k in range(1, pts.size() - 1):
+			run += 1
+			if plan.chunk_key_of(pts[k]) != plan.chunk_key_of(pts[k - 1]) or run >= 32 or k == r.ice_from or k == r.ice_to:
+				cuts.append(k)
+				run = 0
+		cuts.append(pts.size() - 1)
+		for m in cuts.size() - 1:
+			if cuts[m + 1] <= cuts[m]:
+				continue
+			var key := plan.chunk_key_of(pts[cuts[m]])
+			if not plan.chunk_pieces.has(key):
+				plan.chunk_pieces[key] = []
+			plan.chunk_pieces[key].append([ri, cuts[m], cuts[m + 1]])
+	_index_pads(plan, c)
+
+
+func _index_pads(plan: RegionPlan, _c: float) -> void:
+	plan.chunk_pads.clear()
+	for pi in plan.pads.size():
+		var pad: Dictionary = plan.pads[pi]
+		var pr: float = pad.radius + _t.road_blend_m
+		var lo := plan.chunk_key_of(pad.pos - Vector2(pr, pr))
+		var hi := plan.chunk_key_of(pad.pos + Vector2(pr, pr))
+		for j in range(lo.y, hi.y + 1):
+			for i in range(lo.x, hi.x + 1):
+				var key := Vector2i(i, j)
+				if not plan.chunk_pads.has(key):
+					plan.chunk_pads[key] = []
+				plan.chunk_pads[key].append(pi)
+
+
+## Depots sit on the ground as it is after the roads are cut in, on a pad of their own.
+func _settle_depots(plan: RegionPlan) -> void:
+	for d in plan.depots:
+		d.height = plan.height_at(d.pos)
+	for d in plan.depots:
+		plan.pads.append({pos = d.pos, height = d.height, radius = 16.0})
+	_index_pads(plan, _t.chunk_size_m)
+
+
+# 6. Validation -----------------------------------------------------------------------
+
+func _validate(plan: RegionPlan) -> String:
+	var n := plan.shelters.size()
+	if n < plan.towers.size() + 4:
+		return "too few shelters (%d)" % n
+	var reach := _reachable(plan, plan.start_shelter, -1)
+	if reach.size() != n:
+		return "%d shelters cut off from the start" % (n - reach.size())
+	for t in plan.towers:
+		var base: int = t.base_shelter
+		var links: Array = plan.shelters[base].links
+		if links.size() < 2:
+			return "%s has only one road in" % t.name
+		# Two routes: dropping any one road at the base still leaves a way in.
+		for ri: int in links:
+			if not _reachable(plan, plan.start_shelter, ri).has(base):
+				return "%s depends on a single road" % t.name
+	# Every link's longest dry gap fits in a stock tank.
+	var range_m := STOCK_TANK_L * METRES_PER_LITRE
+	for ri in plan.roads.size():
+		var r: Dictionary = plan.roads[ri]
+		if r.b < 0:
+			continue
+		var stops: Array[float] = [0.0, r.length]
+		for d in plan.depots:
+			if d.road == ri and not d.dry:
+				stops.append(_along(r, d.pos))
+		stops.sort()
+		for k in stops.size() - 1:
+			var gap: float = stops[k + 1] - stops[k]
+			if gap > range_m:
+				return "a %.1f km gap without fuel" % (gap / 1000.0)
+	return ""
+
+
+## Shelters reachable from one, optionally pretending one road isn't there.
+func _reachable(plan: RegionPlan, from: int, without_road: int) -> Dictionary:
+	var seen := {from: true}
+	var stack: Array[int] = [from]
+	while not stack.is_empty():
+		var si: int = stack.pop_back()
+		for ri: int in plan.shelters[si].links:
+			if ri == without_road:
+				continue
+			var r: Dictionary = plan.roads[ri]
+			var other: int = r.b if r.a == si else r.a
+			if other >= 0 and not seen.has(other):
+				seen[other] = true
+				stack.append(other)
+	return seen
+
+
+## Distance along a road to the point nearest p.
+func _along(r: Dictionary, p: Vector2) -> float:
+	var pts: PackedVector2Array = r.points
+	var best := INF
+	var best_along := 0.0
+	var acc := 0.0
+	for k in pts.size() - 1:
+		var a := pts[k]
+		var ab := pts[k + 1] - a
+		var tt := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+		var d := p.distance_to(a + ab * tt)
+		if d < best:
+			best = d
+			best_along = acc + ab.length() * tt
+		acc += ab.length()
+	return best_along
+
+
+func _shuffle(arr: Array[int]) -> void:
+	for i in range(arr.size() - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var tmp := arr[i]
+		arr[i] = arr[j]
+		arr[j] = tmp

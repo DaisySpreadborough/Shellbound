@@ -1,0 +1,118 @@
+extends SceneTree
+## Renders still frames of a generated region, for checking the procedural map by eye.
+## Needs a real renderer (not --headless):
+##   godot --path game --script res://tools/capture_region.gd -- <out_dir> [seed] [quality]
+
+const REGION := "res://levels/region/region.tscn"
+
+var level: Node
+var world: RegionWorld
+var plan: RegionPlan
+var rover: Rover
+var spare: Camera3D
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var out_dir: String = args[0] if args.size() > 0 else "user://region_shots"
+	var seed_text: String = args[1] if args.size() > 1 else "KT4-MZ8"
+	var quality: String = args[2] if args.size() > 2 else "medium"
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	root.size = Vector2i(1600, 900)
+	var script = load("res://levels/region/region.gd")
+	script.next_seed = seed_text
+	level = load(REGION).instantiate()
+	root.add_child(level)
+	root.get_node("VisualQuality").call(&"set_quality", quality)
+	world = level.world
+	plan = level.plan
+	rover = level.get_node("Rover")
+	await _frames(5)
+	# The shelter map at the start.
+	await _shot(out_dir, "chart")
+	level.flow.leave_shelter()
+	spare = Camera3D.new()
+	spare.far = 6000.0
+	spare.fov = 70.0
+	level.add_child(spare)
+
+	# On the road out of the start shelter, in the cab.
+	var si := plan.start_shelter
+	var road: Dictionary = plan.roads[plan.shelters[si].links[0]]
+	var pts: PackedVector2Array = road.points
+	var hs: PackedFloat32Array = road.heights
+	if road.a != si:
+		pts.reverse()
+		hs.reverse()
+	var k := mini(14, pts.size() - 3)
+	await _place_rover(pts[k], hs[k], pts[k + 2])
+	level.get_node("Rover/CabinCamera").make_current()
+	await _shot(out_dir, "cabin_road")
+	# Behind and above the rover, looking down the road.
+	var at := world.map_to_world(pts[k], hs[k])
+	var ahead := world.map_to_world(pts[mini(k + 25, pts.size() - 1)], hs[mini(k + 25, pts.size() - 1)])
+	await _look(at + (at - ahead).normalized() * 25.0 + Vector3.UP * 9.0, ahead + Vector3.UP * 2.0)
+	await _shot(out_dir, "road_ahead")
+	# The nearest towers on the horizon.
+	var ti := plan.nearest_tower(pts[k])
+	var tw := world.map_to_world(plan.towers[ti].pos, 0.0)
+	var to_tower := (tw - at).normalized()
+	var beside := at + to_tower.cross(Vector3.UP) * 14.0 + Vector3.UP * 3.0
+	await _look(beside, beside + to_tower * 1000.0 + Vector3.UP * 150.0)
+	await _shot(out_dir, "towers_horizon")
+	# Up high: the road network, shelters and the ground falling away with the planet.
+	await _look(at + Vector3.UP * 220.0, at + (ahead - at).normalized() * 3000.0)
+	await _shot(out_dir, "drone_high")
+	# A depot.
+	var best := -1
+	for i in plan.depots.size():
+		if best < 0 or plan.depots[i].pos.distance_to(pts[k]) < plan.depots[best].pos.distance_to(pts[k]):
+			best = i
+	var dp: Dictionary = plan.depots[best]
+	await _place_rover(dp.pos + Vector2(60.0, 0.0), dp.height, dp.pos)
+	var dw := world.map_to_world(dp.pos, dp.height)
+	await _look(dw + Vector3(40.0, 9.0, 30.0), dw + Vector3.UP * 4.0)
+	await _shot(out_dir, "depot")
+	# A tower's base and ramp gate, seen from its base shelter road.
+	var t: Dictionary = plan.towers[plan.true_tower]
+	var base: Dictionary = plan.shelters[t.base_shelter]
+	await _place_rover(base.pos, base.height, t.ramp)
+	var bw := world.map_to_world(base.pos, base.height)
+	var rw := world.map_to_world(t.ramp, t.ramp_height)
+	await _look(bw + (bw - rw).normalized() * 60.0 + Vector3.UP * 14.0, rw + Vector3.UP * 60.0)
+	await _shot(out_dir, "tower_base")
+	quit(0)
+
+
+## Move the rover (and with it the streamed world) to a map point, facing another.
+func _place_rover(p: Vector2, h: float, face: Vector2) -> void:
+	world.build_around(p)
+	var pos := world.map_to_world(p, h + 0.8)
+	var dir := world.map_to_world(face, h + 0.8) - pos
+	rover.global_transform = Transform3D(Basis.looking_at(-dir, Vector3.UP), pos)
+	rover.linear_velocity = Vector3.ZERO
+	await _frames(40)
+
+
+func _look(from: Vector3, to: Vector3) -> void:
+	spare.make_current()
+	spare.global_position = from
+	spare.look_at(to)
+	await _frames(5)
+
+
+func _shot(out_dir: String, name: String) -> void:
+	await _frames(25)  # let fog and streaming settle
+	var img := root.get_texture().get_image()
+	var path := out_dir.path_join("%s.png" % name)
+	img.save_png(path)
+	print("saved ", path)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame

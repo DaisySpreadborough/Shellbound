@@ -3,6 +3,7 @@ shader_type spatial;
 // Puddles are placed in world space, so road pieces line up seamlessly.
 
 #include "res://art/environment/noise.gdshaderinc"
+#include "res://art/environment/curve.gdshaderinc"
 
 uniform vec3 tar_color : source_color = vec3(0.13, 0.11, 0.14);
 uniform vec3 wet_color : source_color = vec3(0.06, 0.05, 0.07);
@@ -16,6 +17,9 @@ varying vec3 world_pos;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// Roads are only ever turned about the vertical, so local and world "down" agree.
+	VERTEX.y -= sb_curve_drop(world_pos, CAMERA_POSITION_WORLD);
+	world_pos.xz += sb_origin;
 }
 
 void fragment() {

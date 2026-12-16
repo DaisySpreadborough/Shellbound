@@ -1,0 +1,111 @@
+class_name RegionTuning
+extends Resource
+## Every number the procedural region generator uses (game/data/region.tres, and
+## data/region_test.tres for the small test scale). Distances are full-scale metres;
+## `scale` shrinks the map's layout for quick iteration without touching the rest.
+
+## Multiplies every layout distance (tower spacing, shelter spacing, zones, depot reach).
+## The hills and the towers themselves stay full size.
+## 1 is the real game; 0.25 makes a region you can cross in a few minutes.
+@export_range(0.05, 1.0, 0.01) var scale := 1.0
+## Shown in the seed panel.
+@export var display_name := "Full scale"
+
+@export_group("Planet")
+## Planet radius for the curved-world shader and the props that sink below the horizon.
+@export_range(1000.0, 10000000.0, 1000.0, "suffix:m") var planet_radius_m := 2440000.0
+## Height of the roof shell the towers hold up.
+@export_range(500.0, 20000.0, 10.0, "suffix:m") var roof_height_m := 6000.0
+
+@export_group("Towers")
+@export_range(4, 8) var tower_count := 4
+## Distance between neighbouring towers: 20 minutes at 26 m/s on a flat clear road.
+@export_range(1000.0, 100000.0, 100.0, "suffix:m") var tower_spacing_m := 31000.0
+## Each tower is moved up to this fraction of the spacing from its grid spot.
+@export_range(0.0, 0.3, 0.01) var tower_jitter := 0.08
+@export_range(20.0, 600.0, 1.0, "suffix:m") var tower_radius_m := 220.0
+## Height of a tower's 3D model; the sky shader draws the trunk above it to the roof.
+@export_range(100.0, 6000.0, 10.0, "suffix:m") var tower_model_height_m := 1500.0
+## Land around the outer towers, so their far sides have shelters and roads too.
+@export_range(0.0, 40000.0, 100.0, "suffix:m") var region_margin_m := 9000.0
+## The base shelter stands this far from a tower's centre (outside its domed foundation).
+@export_range(100.0, 3000.0, 10.0, "suffix:m") var base_shelter_distance_m := 1050.0
+
+@export_group("Zones")
+## Distance from the nearest tower where each zone begins (inward). Beyond
+## broken_from_m is open land.
+@export_range(0.0, 40000.0, 100.0, "suffix:m") var base_zone_m := 6000.0
+@export_range(0.0, 40000.0, 100.0, "suffix:m") var approach_from_m := 10000.0
+@export_range(0.0, 40000.0, 100.0, "suffix:m") var broken_from_m := 13500.0
+## Shelter spacing in each zone, matched to the tank tiers (45 / 70 / 100 / 140 L).
+@export_range(500.0, 30000.0, 100.0, "suffix:m") var open_spacing_m := 3600.0
+@export_range(500.0, 30000.0, 100.0, "suffix:m") var broken_spacing_m := 5500.0
+@export_range(500.0, 30000.0, 100.0, "suffix:m") var approach_spacing_m := 8500.0
+## Random spots tried when scattering shelters (more fills the land more evenly).
+## No ordinary shelter goes inside a base zone: the drive to the base shelter is the
+## last, longest leg.
+@export_range(1, 200000) var shelter_candidates := 30000
+
+@export_group("Roads")
+## Most links a shelter gets (the minimum is two where the land allows it).
+@export_range(2, 6) var max_links := 4
+## Links longer than this many times the local spacing are only kept to join the map up.
+@export_range(1.0, 3.0, 0.05) var max_link_factor := 1.7
+@export_range(3.0, 20.0, 0.5, "suffix:m") var road_width_m := 7.0
+## How far a road wanders sideways from the straight line, as a fraction of its length.
+@export_range(0.0, 0.3, 0.01) var road_meander := 0.07
+## Distance between road centre-line points.
+@export_range(5.0, 50.0, 1.0, "suffix:m") var road_step_m := 20.0
+## Chance that a link in broken country or nearer a tower has an icy stretch.
+@export_range(0.0, 1.0, 0.01) var ice_chance := 0.35
+
+@export_group("Depots")
+## A link longer than this needs a depot along it (a bit under one stock tank's 4.5 km).
+@export_range(500.0, 30000.0, 100.0, "suffix:m") var depot_link_m := 3800.0
+## Depots stand this far off the road, so they have to be looked for.
+@export_range(10.0, 1000.0, 5.0, "suffix:m") var depot_offset_min_m := 45.0
+@export_range(10.0, 1000.0, 5.0, "suffix:m") var depot_offset_max_m := 140.0
+@export_range(0.0, 200.0, 1.0, "suffix:L") var depot_stock_min_l := 20.0
+@export_range(0.0, 200.0, 1.0, "suffix:L") var depot_stock_max_l := 60.0
+## Extra depots scattered beside shorter links.
+@export_range(0.0, 1.0, 0.01) var spare_depot_chance := 0.12
+## Chance a depot turns out to be dry.
+@export_range(0.0, 1.0, 0.01) var dry_depot_chance := 0.1
+## Litres a depot pump moves per second.
+@export_range(0.5, 50.0, 0.5, "suffix:L/s") var pump_rate_lps := 4.0
+
+@export_group("Terrain")
+## Rolling hills: amplitude in each zone (open, broken, approach, base).
+@export_range(0.0, 200.0, 0.5, "suffix:m") var hill_open_m := 7.0
+@export_range(0.0, 200.0, 0.5, "suffix:m") var hill_broken_m := 16.0
+@export_range(0.0, 200.0, 0.5, "suffix:m") var hill_approach_m := 22.0
+@export_range(0.0, 200.0, 0.5, "suffix:m") var hill_base_m := 30.0
+@export_range(100.0, 20000.0, 10.0, "suffix:m") var hill_wavelength_m := 2400.0
+## Small lumps off the road; rough country gets more.
+@export_range(0.0, 10.0, 0.05, "suffix:m") var lump_m := 0.5
+@export_range(0.0, 10.0, 0.05, "suffix:m") var rough_lump_m := 1.4
+## Ground is flat this far either side of a road's edge, then blends back to the hills.
+@export_range(0.0, 50.0, 0.5, "suffix:m") var road_flat_m := 12.0
+@export_range(1.0, 200.0, 1.0, "suffix:m") var road_blend_m := 45.0
+## Flat pad around each shelter and depot.
+@export_range(5.0, 200.0, 1.0, "suffix:m") var pad_radius_m := 34.0
+
+@export_group("Streaming")
+## Side of a terrain chunk. A power of two keeps chunk corners exact as the origin moves.
+@export_range(128.0, 4096.0, 128.0, "suffix:m") var chunk_size_m := 1024.0
+## Terrain grid spacing inside a chunk.
+@export_range(2.0, 32.0, 1.0, "suffix:m") var cell_m := 8.0
+## Chunks are built out to this distance (the horizon from the cab is about 3.1 km).
+@export_range(500.0, 10000.0, 50.0, "suffix:m") var view_m := 3600.0
+## Shelters, depots and signs are placed out to this distance.
+@export_range(500.0, 10000.0, 50.0, "suffix:m") var props_m := 4200.0
+## Tower models are placed out to this distance (further away only the sky draws them,
+## which reads better through the haze; keep it inside the cameras' 6 km far plane).
+@export_range(1000.0, 50000.0, 100.0, "suffix:m") var tower_view_m := 5500.0
+## The world shifts back to the origin when the rover gets this far from it.
+@export_range(128.0, 8192.0, 128.0, "suffix:m") var rebase_m := 1024.0
+
+
+## A full-scale distance at this tuning's scale.
+func s(metres: float) -> float:
+	return metres * scale

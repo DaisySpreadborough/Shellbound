@@ -93,7 +93,7 @@ func set_goal(goal: Node3D) -> void:
 
 ## What the goal readout points at (also shown on the cabin's centre screen).
 func goal() -> Node3D:
-	return _goal
+	return _goal if is_instance_valid(_goal) else null
 
 
 ## True while the cabin's dash screens show fuel, speed, surface, goal and condition,

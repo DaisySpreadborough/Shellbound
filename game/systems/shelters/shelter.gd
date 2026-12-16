@@ -13,6 +13,9 @@ const WARM := Color("ffb46b")
 ## Loaded into the rover on the first visit.
 @export var pantry_rations := 0
 @export var pantry_repair_kits := 0
+## Fills the tank whenever the driver gets out here (generated regions: shelter pumps
+## never run dry, so turning back is always possible).
+@export var free_fuel := false
 
 @export_group("Size")
 @export var inner_size := Vector3(14.0, 6.0, 18.0)
