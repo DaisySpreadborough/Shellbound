@@ -18,7 +18,7 @@ const ICE := preload("res://data/surfaces/ice.tres")
 const DIRT := preload("res://data/surfaces/dirt.tres")
 const ROUGH := preload("res://data/surfaces/rough.tres")
 const HOT := preload("res://data/surfaces/hot.tres")
-const ROAD_LIFT := 0.05
+const ROAD_LIFT := RegionPlan.ROAD_LIFT
 ## Detailed terrain (with collision) out to this far; coarse beyond.
 const NEAR_M := 1500.0
 const FAR_CELL := 16.0
@@ -50,6 +50,7 @@ var _ground_mats := {}  # rough? -> ShaderMaterial
 var _road_mat: ShaderMaterial
 var _ice_mat: ShaderMaterial
 var _hot_mat: ShaderMaterial
+var _bank_mat: ShaderMaterial
 var _post_mesh: BoxMesh
 var _cap_mesh: BoxMesh
 var _sky: ShaderMaterial
@@ -318,47 +319,80 @@ func _build_chunk(key: Vector2i, cell: float, near: bool) -> Dictionary:
 		roads = roads, posts = posts, yard = yard}
 
 
-## A road piece as a flat ribbon following its centre line, relative to the chunk corner.
+## A road piece as a flat ribbon following its centre line, relative to the chunk corner,
+## on its embankment: a gravel shoulder each side, then a side slope down into the ground.
 func _ribbon(piece: Array, origin: Vector2, near: bool) -> Dictionary:
 	var r: Dictionary = plan.roads[piece[0]]
 	var pts: PackedVector2Array = r.points
 	var hs: PackedFloat32Array = r.heights
+	var ls: PackedFloat32Array = r.lift
 	var half := plan.tuning.road_width_m / 2.0
+	var batter := plan.tuning.road_batter
 	var icy: bool = r.ice_from >= 0 and piece[1] >= r.ice_from and piece[2] <= r.ice_to
 	var hot: bool = r.heat_from >= 0 and piece[1] >= r.heat_from and piece[2] <= r.heat_to
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
+	var bank := PackedVector3Array()
+	var bank_n := PackedVector3Array()
+	var bank_i := PackedInt32Array()
 	var along := 0.0
 	for k in range(piece[1], piece[2] + 1):
 		var dir := (pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]).normalized()
-		var side := dir.orthogonal() * half
+		var side := dir.orthogonal()
 		var p := pts[k] - origin
-		var y := hs[k] + ROAD_LIFT + (0.01 if icy else 0.0)
+		var y := hs[k] + ls[k] + ROAD_LIFT + (0.01 if icy else 0.0)
 		if k > piece[1]:
 			along += pts[k].distance_to(pts[k - 1])
-		verts.append(Vector3(p.x + side.x, y, p.y + side.y))
-		verts.append(Vector3(p.x - side.x, y, p.y - side.y))
+		verts.append(Vector3(p.x + side.x * half, y, p.y + side.y * half))
+		verts.append(Vector3(p.x - side.x * half, y, p.y - side.y * half))
 		normals.append(Vector3.UP)
 		normals.append(Vector3.UP)
 		uvs.append(Vector2(0.0, along))
 		uvs.append(Vector2(1.0, along))
+		# Embankment cross-section, four points a side: road edge, shoulder edge (twice, so
+		# the slope gets its own normal), foot of the slope below the ground.
+		var sh := plan.shoulder_width(ls[k])
+		var foot := sh + (ls[k] + ROAD_LIFT + 0.4) * batter
+		for sgn: float in [1.0, -1.0]:
+			var out := side * sgn
+			var out3 := Vector3(out.x, 0.0, out.y)
+			var slope_n := (out3 + Vector3.UP * batter).normalized()
+			var e := p + out * half
+			var o := p + out * (half + sh)
+			var f := p + out * (half + foot)
+			bank.append(Vector3(e.x, y, e.y))
+			bank.append(Vector3(o.x, y, o.y))
+			bank.append(Vector3(o.x, y, o.y))
+			bank.append(Vector3(f.x, hs[k] - 0.4, f.y))
+			bank_n.append_array([Vector3.UP, Vector3.UP, slope_n, slope_n])
 	var indices := PackedInt32Array()
 	for k in range(0, verts.size() - 2, 2):
-		# Which side is left depends on the road's direction: check the first face below.
-		indices.append_array([k, k + 1, k + 2, k + 1, k + 3, k + 2])
-	if indices.size() >= 3:
-		var n := (verts[indices[1]] - verts[indices[0]]).cross(verts[indices[2]] - verts[indices[0]])
-		if n.y > 0.0:  # clockwise seen from above is the front face, like the ground
-			for m in range(0, indices.size(), 3):
-				var tmp := indices[m + 1]
-				indices[m + 1] = indices[m + 2]
-				indices[m + 2] = tmp
+		_quad(verts, indices, k, k + 1, k + 2, k + 3, Vector3.UP)
+	# Bank: 8 vertices a point; strips (0,1) and (2,3) on the left, (4,5) and (6,7) right.
+	for k in range(0, bank.size() - 8, 8):
+		for pair: Array in [[0, 1, Vector3.UP], [2, 3, bank_n[k + 2]], [4, 5, Vector3.UP], [6, 7, bank_n[k + 6]]]:
+			_quad(bank, bank_i, k + pair[0], k + pair[1], k + 8 + pair[0], k + 8 + pair[1], pair[2])
 	var faces := PackedVector3Array()
+	var bank_faces := PackedVector3Array()
 	if near:
 		for m in indices:
 			faces.append(verts[m])
-	return {icy = icy, hot = hot, verts = verts, normals = normals, uvs = uvs, indices = indices, faces = faces}
+		for m in bank_i:
+			bank_faces.append(bank[m])
+	return {icy = icy, hot = hot, verts = verts, normals = normals, uvs = uvs, indices = indices, faces = faces,
+		bank = bank, bank_normals = bank_n, bank_indices = bank_i, bank_faces = bank_faces}
+
+
+## Two triangles across a quad (a, b this point; c, d the next), wound so they face
+## `facing` (clockwise seen from the front, as Godot draws front faces).
+static func _quad(v: PackedVector3Array, out: PackedInt32Array, a: int, b: int, c: int, d: int, facing: Vector3) -> void:
+	for tri: Array in [[a, b, c], [b, d, c]]:
+		var n := (v[tri[1]] - v[tri[0]]).cross(v[tri[2]] - v[tri[0]])
+		if n.dot(facing) > 0.0:
+			out.append_array([tri[0], tri[2], tri[1]])
+		else:
+			out.append_array([tri[0], tri[1], tri[2]])
 
 
 ## Reflector posts both sides of a road piece, every 40 m, off the ice.
@@ -370,6 +404,7 @@ func _post_spots(piece: Array, origin: Vector2, out: PackedVector3Array) -> void
 		return
 	var pts: PackedVector2Array = r.points
 	var hs: PackedFloat32Array = r.heights
+	var ls: PackedFloat32Array = r.lift
 	var off := plan.tuning.road_width_m / 2.0 + 1.7
 	var step := maxi(int(40.0 / plan.tuning.road_step_m), 1)
 	for k in range(piece[1], piece[2], step):
@@ -379,7 +414,8 @@ func _post_spots(piece: Array, origin: Vector2, out: PackedVector3Array) -> void
 		var dir := (pts[k + 1] - pts[k]).normalized()
 		for s: float in [-1.0, 1.0]:
 			var p := pts[k] + dir.orthogonal() * s * off - origin
-			out.append(Vector3(p.x, hs[k], p.y))
+			var bank := plan.embankment(off, ls[k])
+			out.append(Vector3(p.x, hs[k] + (0.0 if is_nan(bank) else bank), p.y))
 
 
 func _apply_chunk(built: Dictionary) -> void:
@@ -444,6 +480,14 @@ func _apply_chunk(built: Dictionary) -> void:
 		var rm := ArrayMesh.new()
 		rm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ra)
 		rm.surface_set_material(0, _ice_mat if rb.icy else (_hot_mat if rb.hot else _road_mat))
+		if not (rb.bank_indices as PackedInt32Array).is_empty():
+			var ba := []
+			ba.resize(Mesh.ARRAY_MAX)
+			ba[Mesh.ARRAY_VERTEX] = rb.bank
+			ba[Mesh.ARRAY_NORMAL] = rb.bank_normals
+			ba[Mesh.ARRAY_INDEX] = rb.bank_indices
+			rm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ba)
+			rm.surface_set_material(1, _bank_mat)
 		var rv := MeshInstance3D.new()
 		rv.mesh = rm
 		rv.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -460,6 +504,18 @@ func _apply_chunk(built: Dictionary) -> void:
 			body.add_child(col)
 			body.add_child(rv)
 			node.add_child(body)
+			if not (rb.bank_faces as PackedVector3Array).is_empty():
+				# The embankment is gravel and earth: drivable, but not tarmac.
+				var bank_body := StaticBody3D.new()
+				bank_body.name = "Embankment"
+				bank_body.set_meta(&"surface", DIRT)
+				var bank_shape := ConcavePolygonShape3D.new()
+				bank_shape.backface_collision = true
+				bank_shape.set_faces(rb.bank_faces)
+				var bank_col := CollisionShape3D.new()
+				bank_col.shape = bank_shape
+				bank_body.add_child(bank_col)
+				node.add_child(bank_body)
 		else:
 			node.add_child(rv)
 	# Posts.
@@ -481,11 +537,12 @@ func _apply_chunk(built: Dictionary) -> void:
 	_chunks[key] = {lod = built.cell, node = node, pending = 0.0}
 
 
-## A chunk's yard: stacks, sheds and tanks as MultiMeshes, rails, solid bodies near the
-## rover, and the gantry robots.
+## A chunk's yard: stacks, sheds and tanks as MultiMeshes, rails and crossing panels,
+## solid bodies near the rover (rails included), the gantry robots, and crossing signals.
 func _apply_yard(node: Node3D, yard: Dictionary, near: bool) -> void:
 	for part in [["boxes", PropMaterials.unit_box("container"), true], ["tanks", PropMaterials.unit_cylinder("tank"), true],
-			["rails", PropMaterials.unit_box("rail"), false], ["beds", PropMaterials.unit_box("rail_bed"), false]]:
+			["rails", PropMaterials.unit_box("rail"), false], ["beds", PropMaterials.unit_box("rail_bed"), false],
+			["panels", RailSignal.unit_box("panel"), false]]:
 		var buf: PackedFloat32Array = yard[part[0]]
 		if buf.is_empty():
 			continue
@@ -520,10 +577,19 @@ func _apply_yard(node: Node3D, yard: Dictionary, near: bool) -> void:
 			body.shape_owner_add_shape(owner_id, shape)
 			body.shape_owner_set_transform(owner_id, c[0])
 		node.add_child(body)
+	var robots: Array[YardRobot] = []
 	for r: Dictionary in yard.robots:
 		var robot := YardRobot.new()
 		robot.data = r
 		node.add_child(robot)
+		robots.append(robot)
+	if near:
+		for sig: Dictionary in yard.signals:
+			var signal_node := RailSignal.new()
+			signal_node.data = sig
+			if sig.robot >= 0:
+				signal_node.robot = robots[sig.robot]
+			node.add_child(signal_node)
 
 
 func _make_materials() -> void:
@@ -545,6 +611,13 @@ func _make_materials() -> void:
 	_hot_mat.set_shader_parameter(&"tar_color", Color("3a2620"))
 	_hot_mat.set_shader_parameter(&"wet_color", Color("5a2a18"))
 	_hot_mat.set_shader_parameter(&"puddle_amount", 0.0)
+	# Embankments: compacted grey gravel, a shade lighter than the soil so the raised
+	# roads read from a distance.
+	_bank_mat = ShaderMaterial.new()
+	_bank_mat.shader = preload("res://art/environment/region_ground.gdshader")
+	_bank_mat.set_shader_parameter(&"base_color", Color(0.36, 0.34, 0.37))
+	_bank_mat.set_shader_parameter(&"dark_color", Color(0.25, 0.23, 0.26))
+	_bank_mat.set_shader_parameter(&"moss_color", Color(0.33, 0.31, 0.3))
 	var post_mat := ShaderMaterial.new()
 	post_mat.shader = preload("res://art/environment/region_prop.gdshader")
 	var cap_mat := ShaderMaterial.new()
@@ -638,10 +711,13 @@ func _spawn_depot(i: int) -> void:
 	node.name = "Depot_%d" % i
 	node.record = dp
 	node.pump_rate_lps = plan.tuning.pump_rate_lps
-	# Pump side (+x) toward the road it serves.
-	var r: Dictionary = plan.roads[dp.road]
-	var nearest := _nearest_on(r.points, dp.pos)
-	var to_road: Vector2 = (nearest - dp.pos).normalized()
+	node.remote = dp.get("remote", false)
+	# Pump side (+x) toward the road it serves (a remote depot's faces a seeded way).
+	var to_road := Vector2.RIGHT.rotated(float(hash([plan.seed_int, i]) % 3600) * TAU / 3600.0)
+	if dp.road >= 0:
+		var r: Dictionary = plan.roads[dp.road]
+		var nearest := _nearest_on(r.points, dp.pos)
+		to_road = (nearest - dp.pos).normalized()
 	var x := Vector3(to_road.x, 0.0, to_road.y)
 	var basis := Basis(x, Vector3.UP, x.cross(Vector3.UP))
 	node.transform = Transform3D(basis, map_to_world(dp.pos, dp.height))
