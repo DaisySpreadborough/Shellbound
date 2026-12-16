@@ -50,7 +50,7 @@ transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0.45, 1.72, 0.35)
 current = true
 fov = 80.0
 near = 0.05
-far = 6000.0
+far = 40000.0
 script = ExtResource("5_camera")
 
 [node name="FuelTank" type="Node" parent="."]
@@ -80,7 +80,7 @@ tuning = ExtResource("15_arm_tuning")
 [node name="DroneCamera" type="Camera3D" parent="."]
 fov = 70.0
 near = 0.1
-far = 6000.0
+far = 40000.0
 script = ExtResource("16_drone")
 tuning = ExtResource("17_drone_tuning")
 

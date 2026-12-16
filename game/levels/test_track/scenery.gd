@@ -3,8 +3,8 @@ extends Node3D
 ## the horizon, glowing roadside bollards and patches of ground mist. Nothing here
 ## has collision or affects driving. Built in code so it stays easy to tweak.
 
-## The tower's base, far beyond the playable ground. The 3D model stops at
-## tower_model_height_m; the sky shader draws the rest of the trunk up to the roof.
+## The tower's base, far beyond the playable ground. The tower is modelled all the
+## way up to the roof.
 @export var tower_position := Vector3(-1500.0, 0.0, 4300.0)
 @export var tower_radius_m := 220.0
 @export var tower_model_height_m := 1500.0
@@ -50,6 +50,7 @@ func _sync_sky() -> void:
 	mat.set_shader_parameter(&"tower_position", tower_position)
 	mat.set_shader_parameter(&"tower_radius", tower_radius_m)
 	mat.set_shader_parameter(&"roof_height", roof_height_m)
+	mat.set_shader_parameter(&"draw_trunks", false)
 
 
 func _on_quality_changed(preset: QualityPreset) -> void:
@@ -105,8 +106,7 @@ func _build_hills() -> void:
 	add_child(mesh)
 
 
-## The base of the tower (TowerModel). The trunk carries on in the sky shader up to the
-## roof, so the model is only the part close enough to need real geometry.
+## The tower (TowerModel), modelled from the ground to the roof.
 func _build_tower() -> void:
 	var tower := TowerModel.build(tower_radius_m, tower_model_height_m, 3, 6000.0, get_viewport().find_world_3d().environment)
 	tower.position = tower_position

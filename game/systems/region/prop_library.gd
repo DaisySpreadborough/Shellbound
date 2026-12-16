@@ -13,6 +13,8 @@ const SCENE := "res://art/world/props.glb"
 const TEX := "res://art/world/textures/"
 const SHADER := preload("res://art/world/industrial.gdshader")
 const CUTOUT := preload("res://art/world/industrial_cutout.gdshader")
+const SKY_FOG := preload("res://art/world/tower.gdshader")
+const TOWER_SCENE := "res://art/world/tower.glb"
 const GRIME := preload("res://art/rover/textures/surfaceimperfections003_color.jpg")
 
 ## Container paint colours, faded: rust red, ocean blue, sea green, grey, cream, the
@@ -58,9 +60,26 @@ const LOOKS := {
 		normal_strength = 0.5, streak_amount = 0.15, streak_length = 3.0, dirt_height = 0.8},
 }
 
+## The tower's slots (art/blender/tower.py). Huge: textures tile tens of metres.
+const TOWER_LOOKS := {
+	"t_body": {surface = 2, base = "plates", tint = Color(0.62, 0.6, 0.66), tex_size = 36.0, metallic = 0.5,
+		seam_across = 48.0, seam_up = 65.0, streak_amount = 0.45, streak_length = 260.0, grime_amount = 0.35,
+		dirt_height = 0.0, normal_strength = 1.4},
+	"t_pier": {surface = 0, tint = Color(0.21, 0.2, 0.24), wear = 0.18, tex_size = 30.0, metallic = 0.55,
+		streak_amount = 0.4, streak_length = 300.0, dirt_height = 0.0, seam_up = 90.0},
+	"t_band": {surface = 0, tint = Color(0.32, 0.31, 0.35), wear = 0.2, tex_size = 20.0, metallic = 0.55,
+		streak_amount = 0.3, streak_length = 40.0, dirt_height = 0.0},
+	"t_base": {surface = 2, base = "concrete", tex_size = 30.0, metallic = 0.0, seam_across = 36.0,
+		seam_up = 24.0, streak_amount = 0.4, streak_length = 60.0, dirt_height = 0.0},
+	"t_window": {surface = 0, tint = Color(0.6, 0.75, 0.85), wear = 0.0, streak_amount = 0.0, dirt_height = 0.0,
+		emission = Color(0.75, 0.9, 1.0), emission_energy = 2.2},
+	"t_lamp": {surface = 0, tint = Color(1.0, 0.8, 0.55), wear = 0.0, streak_amount = 0.0, dirt_height = 0.0,
+		emission = Color(1.0, 0.82, 0.6), emission_energy = 9.0},
+}
+
 static var _meshes := {}
 static var _materials := {}
-static var _scene: Node
+static var _scenes := {}
 
 
 ## A look as a material. `extra` overrides any shader parameter (and keys the cache).
@@ -68,11 +87,11 @@ static func material(look: String, extra := {}) -> ShaderMaterial:
 	var key := look + str(extra)
 	if _materials.has(key):
 		return _materials[key]
-	var d: Dictionary = LOOKS[look].duplicate()
+	var d: Dictionary = (LOOKS[look] if LOOKS.has(look) else TOWER_LOOKS[look]).duplicate()
 	d.merge(extra, true)
 	var m := ShaderMaterial.new()
 	m.resource_name = look
-	m.shader = CUTOUT if d.get("cutout", false) else SHADER
+	m.shader = SKY_FOG if d.get("sky_fog", false) else (CUTOUT if d.get("cutout", false) else SHADER)
 	m.set_shader_parameter(&"wear_tex", load(TEX + "paint_wear.png"))
 	m.set_shader_parameter(&"wear_normal", load(TEX + "paint_wear_n.png"))
 	m.set_shader_parameter(&"cladding_tex", load(TEX + "cladding.png"))
@@ -86,7 +105,7 @@ static func material(look: String, extra := {}) -> ShaderMaterial:
 			m.set_shader_parameter(&"base_normal", load(TEX + d.base + "_n.png"))
 	for k: String in d:
 		match k:
-			"base", "cutout":
+			"base", "cutout", "sky_fog":
 				pass
 			"emission":
 				m.set_shader_parameter(&"emission_color", d[k])
@@ -113,7 +132,7 @@ static func mesh(prop: String, extra := {}) -> Mesh:
 	for i in out.get_surface_count():
 		var slot := src.surface_get_material(i)
 		var look := slot.resource_name if slot else "w_steel"
-		if not LOOKS.has(look):
+		if not LOOKS.has(look) and not TOWER_LOOKS.has(look):
 			look = "w_steel"
 		out.surface_set_material(i, material(look, bounds))
 	_meshes[key] = out
@@ -132,13 +151,14 @@ static func box(look: String, extra := {}) -> BoxMesh:
 
 
 static func _source(prop: String) -> Mesh:
-	if _scene == null:
-		_scene = (load(SCENE) as PackedScene).instantiate()
-	var node := _scene.find_child(prop, true, false)
+	var path := TOWER_SCENE if prop.begins_with("Tower") else SCENE
+	if not _scenes.has(path):
+		_scenes[path] = (load(path) as PackedScene).instantiate()
+	var node: Node = (_scenes[path] as Node).find_child(prop, true, false)
 	if node is MeshInstance3D:
 		return (node as MeshInstance3D).mesh
 	for c in node.get_children():
 		if c is MeshInstance3D:
 			return (c as MeshInstance3D).mesh
-	push_error("PropLibrary: no mesh named %s in %s" % [prop, SCENE])
+	push_error("PropLibrary: no mesh named %s in %s" % [prop, path])
 	return BoxMesh.new()

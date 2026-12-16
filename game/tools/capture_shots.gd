@@ -33,7 +33,7 @@ func _run() -> void:
 		track.apply_quality(quality)
 	await _frames(30)
 	var spare := Camera3D.new()
-	spare.far = 6000.0
+	spare.far = 40000.0
 	spare.fov = 75.0
 	track.add_child(spare)
 	for v in VIEWS:
