@@ -9,6 +9,7 @@ const SKY := preload("res://art/environment/shell_sky.gdshader")
 var _root: Node3D
 var _cam: Camera3D
 var _shelter: Shelter
+var _env: Environment
 
 
 func _initialize() -> void:
@@ -40,6 +41,9 @@ func _run() -> void:
 		"shelter_out": [Vector3(-14, 4, -262), Vector3(0, 3, -292)],
 		"shelter_in": [Vector3(3, 2.2, -295), Vector3(-6, 1.6, -299)],
 		"rails": [Vector3(-30, 2, 55), Vector3(30, 0, 55)],
+		"tower_join": [Vector3(-300, 3, 1200), Vector3(-1500, 1500, 4300)],
+		"tower_join_near": [Vector3(-1100, 3, 2600), Vector3(-1500, 1450, 4300)],
+		"tower_far": [Vector3(0, 3, -2000), Vector3(-1500, 900, 4300)],
 	}
 	for name: String in shots:
 		if only != "" and name != only:
@@ -85,9 +89,21 @@ func _environment() -> void:
 	env.fog_light_color = Color(0.62, 0.58, 0.62)
 	env.fog_density = 0.00032
 	env.fog_aerial_perspective = 0.55
+	env.fog_light_energy = 0.9
+	env.fog_sky_affect = 0.15
+	env.fog_height = 6.0
+	env.fog_height_density = 0.006
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.004
+	env.volumetric_fog_albedo = Color(0.9, 0.86, 0.88)
+	env.volumetric_fog_emission = Color(0.08, 0.07, 0.08)
+	env.volumetric_fog_length = 220.0
+	env.volumetric_fog_ambient_inject = 0.4
+	env.volumetric_fog_sky_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	_root.add_child(we)
+	_env = env
 	var light := DirectionalLight3D.new()
 	light.transform = Transform3D(Basis(Vector3(0.768221, 0, -0.640184), Vector3(-0.589294, 0.390727, -0.707153), Vector3(0.250138, 0.920506, 0.300165)), Vector3(0, 60, 0))
 	light.light_color = Color(1, 0.9, 0.76)
@@ -168,6 +184,10 @@ func _build() -> void:
 			xfs.append(Transform3D(Basis(Vector3(buf[i], buf[i + 4], buf[i + 8]), Vector3(buf[i + 1], buf[i + 5], buf[i + 9]), Vector3(buf[i + 2], buf[i + 6], buf[i + 10])), Vector3(buf[i + 3], buf[i + 7], buf[i + 11])))
 			cs.append(Color(buf[i + 12], buf[i + 13], buf[i + 14], buf[i + 15]))
 		_mmi(ContainerYard.part_mesh(look), xfs, cs)
+	# The sky's default tower (shell_sky.gdshader's tower_position), to check the join.
+	var tower := TowerModel.build(220.0, 1500.0, 3, 6000.0, _env)
+	tower.position = Vector3(-1500.0, 0.0, 4300.0)
+	_root.add_child(tower)
 	# A shelter, door toward +Z.
 	_shelter = Shelter.new()
 	_shelter.position = Vector3(0, 0, -300)
