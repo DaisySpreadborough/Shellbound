@@ -66,6 +66,16 @@ uniform float emission_energy = 0.0;
 // Heating coils: the glow pulses in bands along the element (0 = steady).
 uniform float emission_bands = 0.0;
 
+#ifdef SKY_FOG
+// Haze the way the sky hazes the roof (by how far the view looks above the horizon),
+// plus thin air by distance, in place of the environment's fog, so a tower kilometres
+// away fades into the roof and the haze exactly as the sky around it does.
+uniform vec3 sky_haze_color : source_color = vec3(0.66, 0.61, 0.64);
+uniform float sky_haze_height = 0.22;
+uniform float haze_reach = 2500.0;
+uniform float air_density = 0.00006;
+#endif
+
 varying vec3 mpos;      // object-space position in metres (instance scale applied)
 varying vec3 onrm;      // object-space normal
 varying vec3 mscale;
@@ -190,6 +200,14 @@ void fragment() {
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.3;
 	NORMAL = normalize((VIEW_MATRIX * (MODEL_MATRIX * vec4(nn / (mscale * mscale), 0.0))).xyz);
+#ifdef SKY_FOG
+	vec3 wv = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD;
+	float fd = length(wv);
+	float fup = wv.y / max(fd, 1e-3);
+	float fh = 1.0 - smoothstep(0.0, sky_haze_height, max(fup, 0.0));
+	float famt = max(fh * (1.0 - exp(-fd / haze_reach)), 1.0 - exp(-fd * air_density));
+	FOG = vec4(sky_haze_color, clamp(famt, 0.0, 0.97));
+#endif
 	float glow = emission_bands > 0.0 ? 0.55 + 0.45 * sin(across / emission_bands * 6.2832) : 1.0;
 	EMISSION = emission_color * emission_energy * glow;
 }

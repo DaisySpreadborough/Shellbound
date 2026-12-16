@@ -12,6 +12,8 @@ var radius_m := 220.0
 var model_height_m := 1500.0
 ## The roof's height, for the trunk to match the sky's.
 var roof_height_m := 6000.0
+## The sky's turn for this tower (TowerModel.turn_toward), so its piers meet the beams.
+var turn := 0.0
 var is_true := false
 ## Where the ramp gate stands, relative to the tower's base, and which way it faces out.
 var ramp_offset := Vector3.ZERO
@@ -21,8 +23,7 @@ var goal: GoalZone
 
 func _ready() -> void:
 	add_to_group(&"tower")
-	var model := TowerModel.build(radius_m, model_height_m, hash(tower_name) & 0xffff, roof_height_m,
-		get_viewport().find_world_3d().environment)
+	var model := TowerModel.build(radius_m, model_height_m, hash(tower_name) & 0xffff, roof_height_m, null, turn)
 	add_child(model)
 	# The foundation is solid: a squat cylinder inside the dome.
 	var body := StaticBody3D.new()

@@ -2,8 +2,8 @@ extends SceneTree
 ## Headless checks for the world's detailed props: the Blender models load with the
 ## game's materials (systems/region/prop_library.gd), yards draw containers, tanks and
 ## sheds with them and fill the ContainerDetail pool near the camera, the shelter's
-## garage door opens for a rover and shuts behind it, and the tower's trunk takes the
-## sky's colours so the two meet without a seam.
+## garage door opens for a rover and shuts behind it, and the tower is modelled to the
+## roof with near and far models.
 ##   godot --headless --path game --script res://tests/props_test.gd
 
 const ROVER := "res://systems/vehicle/rover.tscn"
@@ -106,20 +106,18 @@ func _run() -> void:
 	_check(mount.origin.x < -shelter.inner_size.x * 0.5 + 0.3 and mount.basis.z.x > 0.9, "the tablet mount is on the left wall, facing in")
 	level.queue_free()
 
-	# The tower's trunk takes the sky's colours.
+	# The tower: modelled to the roof, hazed as the sky is, near and far models swap.
 	var tower := TowerModel.build(220.0, 1500.0)
-	var trunk_mat: ShaderMaterial
-	for m in tower.get_children():
-		var mi := m as MeshInstance3D
-		if mi and mi.material_override is ShaderMaterial:
-			trunk_mat = mi.material_override
-	_check(trunk_mat != null and trunk_mat.shader.resource_path.ends_with("tower_trunk.gdshader"), "the tower's trunk uses the sky-matched shader")
-	if trunk_mat:
-		var sky := preload("res://art/environment/shell_sky.gdshader").get_rid()
-		var same := true
-		for p: StringName in [&"tower_color", &"tower_shadow_color", &"tower_light_color", &"haze_color"]:
-			same = same and trunk_mat.get_shader_parameter(p) == RenderingServer.shader_get_parameter_default(sky, p)
-		_check(same, "...with the sky's own trunk and haze colours")
+	var body := tower.get_node("Body") as MeshInstance3D
+	var top := body.mesh.get_aabb().end.y * body.scale.y
+	_check(top > 5900.0, "the tower is modelled up to the roof (%.0f m)" % top)
+	var tmat := body.mesh.surface_get_material(0) as ShaderMaterial
+	_check(tmat != null and tmat.shader.resource_path.ends_with("tower.gdshader"), "...hazed the way the sky is")
+	_check(body.visibility_range_end == TowerModel.SWAP_M, "...in detail only near it")
+	var far_t := TowerModel.build(220.0, 0.0, 0, 6000.0, null, 0.0, true)
+	var fb := far_t.get_node("Body") as MeshInstance3D
+	_check(fb.visibility_range_begin == TowerModel.SWAP_M and fb.mesh != body.mesh, "...and as a light model beyond")
+	far_t.free()
 	tower.free()
 	_finish()
 

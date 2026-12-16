@@ -27,7 +27,7 @@ func _run() -> void:
 	_environment()
 	_build()
 	_cam = Camera3D.new()
-	_cam.far = 8000.0
+	_cam.far = 40000.0
 	_cam.fov = 70.0
 	_root.add_child(_cam)
 	_cam.make_current()
@@ -44,6 +44,8 @@ func _run() -> void:
 		"tower_join": [Vector3(-300, 3, 1200), Vector3(-1500, 1500, 4300)],
 		"tower_join_near": [Vector3(-1100, 3, 2600), Vector3(-1500, 1450, 4300)],
 		"tower_far": [Vector3(0, 3, -2000), Vector3(-1500, 900, 4300)],
+		"tower_base": [Vector3(-700, 40, 3000), Vector3(-1500, 300, 4300)],
+		"tower_up": [Vector3(-1300, 30, 3300), Vector3(-1500, 4500, 4300)],
 	}
 	for name: String in shots:
 		if only != "" and name != only:
@@ -69,6 +71,7 @@ func _run() -> void:
 func _environment() -> void:
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = SKY
+	sky_mat.set_shader_parameter(&"draw_trunks", false)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
@@ -133,7 +136,7 @@ func _build() -> void:
 	# Hardstand.
 	var ground := MeshInstance3D.new()
 	ground.mesh = PropLibrary.box("w_concrete", {seam_across = 0.0, streak_amount = 0.0})
-	ground.scale = Vector3(1200, 1, 1200)
+	ground.scale = Vector3(16000, 1, 16000)
 	ground.position = Vector3(0, -0.5, 0)
 	_root.add_child(ground)
 	# A container bay: five rows, stacks of one to four, and a far block behind.
@@ -188,6 +191,9 @@ func _build() -> void:
 	var tower := TowerModel.build(220.0, 1500.0, 3, 6000.0, _env)
 	tower.position = Vector3(-1500.0, 0.0, 4300.0)
 	_root.add_child(tower)
+	var far_tower := TowerModel.build(220.0, 0.0, 0, 6000.0, null, 0.0, true)
+	far_tower.position = tower.position
+	_root.add_child(far_tower)
 	# A shelter, door toward +Z.
 	_shelter = Shelter.new()
 	_shelter.position = Vector3(0, 0, -300)

@@ -36,7 +36,7 @@ func _run() -> void:
 	await _shot(out_dir, "chart")
 	level.flow.leave_shelter()
 	spare = Camera3D.new()
-	spare.far = 6000.0
+	spare.far = 40000.0
 	spare.fov = 70.0
 	level.add_child(spare)
 

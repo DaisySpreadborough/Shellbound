@@ -1,12 +1,18 @@
 class_name TowerModel
 extends RefCounted
-## The base of a tower that holds up the roof: a domed foundation, the start of its trunk
-## with lit seams and window rings, and a crown of thinner spires. Visual only. The sky
-## shader carries the trunk on up to the roof. Used by the test track's scenery and by
-## each tower in a generated region.
+## A tower that holds up the roof, modelled ground to roof (art/blender/tower.py): domed
+## foundation and buttresses, a plated trunk with sixteen piers, ring girders, lit window
+## bands and service platforms, flaring at the top into the roof, where its piers become
+## the sky's sixteen roof beams. A crown of thin spires stands round the foundation.
+## Visual only. Used by the test track's scenery, by each tower near the rover in a
+## generated region (TowerSite) and, as the light far model, for every other tower.
+## Shaded with the sky's own haze (art/world/tower.gdshader) so it fades into the roof.
 
-const METAL := Color("3a3046")
-const LIGHT := Color("bfe8ff")
+## The model is built for this trunk radius and roof height; build() scales it.
+const MODEL_RADIUS := 220.0
+const MODEL_ROOF := 6000.0
+## The near model shows within this distance of the camera, the far one beyond it.
+const SWAP_M := 5000.0
 
 
 ## The foundation's radius for a trunk of radius r (the dome's footprint).
@@ -14,99 +20,62 @@ static func dome_radius(r: float) -> float:
 	return r * 3.2
 
 
-## A new "Tower" node, its base at the origin. `crown_seed` varies the spires.
-## `roof_h` is the roof's height (the sky's roof_height) and `env` the level's
-## Environment, so the trunk can match the sky's picture of it exactly.
-static func build(r: float, h: float, crown_seed := 3, roof_h := 6000.0, env: Environment = null) -> Node3D:
+## A new "Tower" node, its base at the origin. `crown_seed` varies the spires. `roof_h`
+## is the roof's height (the sky's roof_height). `turn` is the sky's turn for this tower
+## (radians from +X toward +Z to its nearest neighbour), so the piers meet the roof's
+## beams. `far` builds the light model, shown only beyond SWAP_M; the near one only
+## within it. `_h` and `_env` are unused (the model always reaches the roof, and hazes
+## itself as the sky does).
+static func build(r: float, _h: float, crown_seed := 3, roof_h := MODEL_ROOF, _env: Environment = null,
+		turn := 0.0, far := false) -> Node3D:
 	var tower := Node3D.new()
-	tower.name = "Tower"
-	var metal := StandardMaterial3D.new()
-	metal.albedo_color = METAL
-	metal.metallic = 0.6
-	metal.roughness = 0.45
-	var lights := StandardMaterial3D.new()
-	lights.albedo_color = LIGHT
-	lights.emission_enabled = true
-	lights.emission = LIGHT
-	lights.emission_energy_multiplier = 3.0
-
-	# Domed foundation and its ring platform.
-	var dome := SphereMesh.new()
-	dome.radius = dome_radius(r)
-	dome.height = r * 1.6
-	_part(tower, dome, Vector3.ZERO, metal)
-	var ring := CylinderMesh.new()
-	ring.top_radius = r * 2.6
-	ring.bottom_radius = r * 2.7
-	ring.height = 20.0
-	_part(tower, ring, Vector3(0, r * 0.55, 0), metal)
-	var ring_lights := CylinderMesh.new()
-	ring_lights.top_radius = r * 2.71
-	ring_lights.bottom_radius = r * 2.71
-	ring_lights.height = 3.0
-	_part(tower, ring_lights, Vector3(0, r * 0.55, 0), lights)
-
-	# The trunk, open at the top where the sky takes over. It's shaded the way the sky
-	# paints the trunk above it, so the join can't be seen.
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = r
-	trunk.bottom_radius = r * 1.25
-	trunk.height = h
-	trunk.radial_segments = 96
-	trunk.rings = 24
-	trunk.cap_top = false
-	_part(tower, trunk, Vector3(0, h / 2.0, 0), trunk_material(h, roof_h, env))
-	# Lit window rings low on the trunk only (higher up they'd mark where it ends).
-	var y := 180.0
-	while y < h * 0.3:
-		var band := CylinderMesh.new()
-		var br := lerpf(r * 1.25, r, y / h) + 1.5
-		band.top_radius = br
-		band.bottom_radius = br
-		band.height = 3.0
-		band.cap_top = false
-		band.cap_bottom = false
-		_part(tower, band, Vector3(0, y, 0), lights)
-		y *= 1.45
+	tower.name = "TowerFar" if far else "Tower"
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	body.mesh = PropLibrary.mesh("TowerFar" if far else "TowerNear", {bend = false, sky_fog = true})
+	body.scale = Vector3(r / MODEL_RADIUS, roof_h / MODEL_ROOF, r / MODEL_RADIUS)
+	body.rotation.y = -turn
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.extra_cull_margin = 200.0
+	if far:
+		body.visibility_range_begin = SWAP_M
+	else:
+		body.visibility_range_end = SWAP_M
+	tower.add_child(body)
+	if far:
+		return tower
 
 	# A crown of thinner spires around the foundation.
+	var metal := PropLibrary.material("t_pier", {bend = false, sky_fog = true, obj_top = 1.0, obj_bottom = -1.0})
 	var rng := RandomNumberGenerator.new()
 	rng.seed = crown_seed
 	for i in 11:
 		var a := TAU * i / 11.0 + rng.randf_range(-0.2, 0.2)
 		var d := rng.randf_range(1.8, 3.0) * r
-		var sh := rng.randf_range(0.25, 0.6) * h
+		var sh := rng.randf_range(0.25, 0.6) * 1500.0 * roof_h / MODEL_ROOF
 		var s := CylinderMesh.new()
 		s.bottom_radius = rng.randf_range(14.0, 26.0)
 		s.top_radius = 1.0
 		s.height = sh
-		s.radial_segments = 6
-		_part(tower, s, Vector3(sin(a) * d, r * 0.4 + sh / 2.0, cos(a) * d), metal)
+		s.radial_segments = 8
+		s.material = metal
+		var m := MeshInstance3D.new()
+		m.mesh = s
+		m.position = Vector3(sin(a) * d, r * 0.4 + sh / 2.0, cos(a) * d)
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.visibility_range_end = SWAP_M
+		tower.add_child(m)
 	return tower
 
 
-## The trunk's material: the sky's own colours for it (shell_sky.gdshader's defaults,
-## which no level overrides) and the fog share the sky gets from `env`.
-static func trunk_material(h: float, roof_h: float, env: Environment) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = preload("res://art/world/tower_trunk.gdshader")
-	var sky := preload("res://art/environment/shell_sky.gdshader").get_rid()
-	for p: StringName in [&"tower_color", &"tower_shadow_color", &"tower_light_color", &"haze_color",
-			&"sky_energy", &"tower_flare", &"spread_distance"]:
-		m.set_shader_parameter(p, RenderingServer.shader_get_parameter_default(sky, p))
-	m.set_shader_parameter(&"roof_height", roof_h)
-	m.set_shader_parameter(&"base_offset", h * 0.5)
-	m.set_shader_parameter(&"detail_top", h * 0.45)
-	if env and env.fog_enabled:
-		m.set_shader_parameter(&"fog_color", env.fog_light_color * env.fog_light_energy)
-		m.set_shader_parameter(&"fog_sky_affect", env.fog_sky_affect)
-	return m
-
-
-static func _part(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material) -> void:
-	var m := MeshInstance3D.new()
-	m.mesh = mesh
-	m.position = pos
-	m.material_override = mat
-	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(m)
+## The sky's turn for a tower at `at` among `others` (map or world x,z): the angle to the
+## nearest other tower, 0 when there's none.
+static func turn_toward(at: Vector2, others: Array) -> float:
+	var best := INF
+	var turn := 0.0
+	for o: Vector2 in others:
+		var d := at.distance_to(o)
+		if d > 1.0 and d < best:
+			best = d
+			turn = atan2(o.y - at.y, o.x - at.x)
+	return turn

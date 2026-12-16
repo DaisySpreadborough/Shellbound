@@ -92,6 +92,7 @@ func setup(p: RegionPlan, start_map: Vector2, r: Rover, sky: ShaderMaterial, flo
 	curve_radius = plan.tuning.planet_radius_m
 	RenderingServer.global_shader_parameter_set(&"sb_curve_radius", curve_radius)
 	_set_origin_uniform()
+	_spawn_far_towers()
 
 
 func _exit_tree() -> void:
@@ -810,6 +811,26 @@ func hall_node(index: int) -> IndustrialHall:
 	return _halls.get(index)
 
 
+## Every tower stands in the world as a light 3D model all the time (shown only beyond
+## TowerModel.SWAP_M); the detailed TowerSite takes over near it.
+func _spawn_far_towers() -> void:
+	for i in plan.towers.size():
+		var tw: Dictionary = plan.towers[i]
+		var node := TowerModel.build(plan.tuning.tower_radius_m, 0.0, 0, plan.tuning.roof_height_m, null,
+			_tower_turn(i), true)
+		node.name = "TowerFar_%d" % i
+		node.position = map_to_world(tw.pos, tw.height)
+		_add_prop(node, tw.pos, tw.height)
+
+
+## The sky's turn for tower i: toward its nearest neighbour.
+func _tower_turn(i: int) -> float:
+	var others: Array = []
+	for tw: Dictionary in plan.towers:
+		others.append(tw.pos)
+	return TowerModel.turn_toward(plan.towers[i].pos, others)
+
+
 func _spawn_tower(i: int) -> void:
 	var tw: Dictionary = plan.towers[i]
 	var node := TowerSite.new()
@@ -818,6 +839,7 @@ func _spawn_tower(i: int) -> void:
 	node.radius_m = plan.tuning.tower_radius_m
 	node.model_height_m = plan.tuning.tower_model_height_m
 	node.roof_height_m = plan.tuning.roof_height_m
+	node.turn = _tower_turn(i)
 	node.is_true = tw.is_true
 	var ramp: Vector2 = tw.ramp - tw.pos
 	node.ramp_offset = Vector3(ramp.x, tw.ramp_height - tw.height, ramp.y)
@@ -880,6 +902,7 @@ func _update_sky() -> void:
 	_sky.set_shader_parameter(&"tower_radius", plan.tuning.tower_radius_m)
 	_sky.set_shader_parameter(&"tower_spread", clampf(4500.0 / maxf(d, 1.0), 0.05, 1.0))
 	_sky.set_shader_parameter(&"roof_height", plan.tuning.roof_height_m)
+	_sky.set_shader_parameter(&"draw_trunks", false)
 	var others: Array[Vector4] = []
 	for i in plan.towers.size():
 		if i == nearest:
