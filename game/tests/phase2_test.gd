@@ -70,6 +70,10 @@ func _check_shelter_screen() -> void:
 	_check(flow.state == GameFlow.State.SHELTER, "the run starts out of the rover in the first shelter")
 	_check(screen.is_open() and screen.shelter.label == "Shelter 7", "the shelter screen is open at Shelter 7")
 	_check(paused, "the world waits while you're in the shelter")
+	_check(screen.tablet != null and screen.tablet.is_live() and screen.tablet.camera.current,
+		"the shelter screen is on the wall tablet and its camera is looking at it")
+	_check(screen.tablet.get_parent() == screen.shelter, "the tablet hangs inside the shelter")
+	_check(not hud.visible, "the driving HUD is hidden while at the tablet")
 	_check(cargo.rations == 3 and cargo.repair_kits == 2, "the pantry was loaded (rations %d, kits %d)" % [cargo.rations, cargo.repair_kits])
 	_check(is_equal_approx(fuel.litres, 45.0), "the tank starts part-full (%.1f L)" % fuel.litres)
 
@@ -96,9 +100,12 @@ func _check_shelter_screen() -> void:
 	screen.repair()
 	_check(condition.chassis == 1.0, "the workshop repairs the rover")
 
+	var tablet := screen.tablet
 	flow.leave_shelter()
 	await _frames(90)
 	_check(flow.state == GameFlow.State.DRIVING and not paused and not screen.is_open(), "leaving the shelter starts driving")
+	_check(tablet != null and not tablet.is_live() and not tablet.camera.current, "the tablet goes to standby and the view returns to the rover")
+	_check(hud.visible, "the HUD is back")
 	_check(hud.get_node("%Goal").text.begins_with("Shelter 12"), "the HUD points at the next shelter (%s)" % hud.get_node("%Goal").text)
 
 
