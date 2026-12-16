@@ -56,6 +56,16 @@ extends Resource
 @export_range(0.0, 0.3, 0.01) var road_meander := 0.07
 ## Distance between road centre-line points.
 @export_range(5.0, 50.0, 1.0, "suffix:m") var road_step_m := 20.0
+## Roads run on a low embankment this high above the ground beside them.
+@export_range(0.0, 5.0, 0.05, "suffix:m") var road_raise_m := 1.2
+## Flat gravel shoulder each side of the tarmac, on top of the embankment.
+@export_range(0.0, 10.0, 0.1, "suffix:m") var road_shoulder_m := 2.2
+## Embankment side slope: metres across for every metre down (4 is about 14 degrees, an
+## easy drive up or down anywhere along a road).
+@export_range(1.0, 10.0, 0.1) var road_batter := 4.0
+## The embankment ramps down to ground level over this length where a road meets a
+## shelter or ramp pad, or runs into a hall.
+@export_range(10.0, 300.0, 1.0, "suffix:m") var road_ramp_m := 70.0
 
 @export_group("Halls")
 ## Ice is inside giant drive-in freezers and heat inside giant industrial ovens, each
@@ -103,6 +113,15 @@ extends Resource
 @export_range(0.0, 1.0, 0.01) var spare_depot_chance := 0.12
 ## Chance a depot turns out to be dry.
 @export_range(0.0, 1.0, 0.01) var dry_depot_chance := 0.1
+## Remote depots: out in the open between the roads, always on the shelter map, so
+## there's a reason to leave the road. About one per `remote_depot_spacing_m` square (at
+## scale), at least `remote_depot_road_m` (at scale) from any road.
+@export_range(500.0, 30000.0, 100.0, "suffix:m") var remote_depot_spacing_m := 6000.0
+@export_range(50.0, 5000.0, 10.0, "suffix:m") var remote_depot_road_m := 700.0
+@export_range(0.0, 200.0, 1.0, "suffix:L") var remote_stock_min_l := 30.0
+@export_range(0.0, 200.0, 1.0, "suffix:L") var remote_stock_max_l := 70.0
+## Flat pad a remote depot stands on.
+@export_range(5.0, 100.0, 1.0, "suffix:m") var remote_pad_radius_m := 30.0
 ## Litres a depot pump moves per second.
 @export_range(0.5, 50.0, 0.5, "suffix:L/s") var pump_rate_lps := 4.0
 

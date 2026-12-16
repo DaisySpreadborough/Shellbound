@@ -3,7 +3,8 @@ extends Control
 ## The shelter wall map for a generated region, north up: towers (always, they're on the
 ## horizon), and the roads, shelters and depots the player has charted. Ground within
 ## `chart_radius_m` of every shelter visited is charted; depots show once the rover has
-## been near them. The seed is printed in the corner so it can be shared. Mouse wheel
+## been near them. Remote depots, out between the roads, are marked from the start (the
+## reason to leave the road): a ringed fuel drop, with its litres once visited. The seed is printed in the corner so it can be shared. Mouse wheel
 ## zooms around the rover.
 
 const ROAD_COLOR := Color("b98cff")
@@ -14,6 +15,7 @@ const DEPOT_COLOR := Color("7fd8f0")
 const DRY_COLOR := Color("ff7a59")
 const TOWER_COLOR := Color("e6e0ee")
 const ROVER_COLOR := Color("ffffff")
+const REMOTE_COLOR := Color("5ff0ff")
 
 var world: RegionWorld
 ## Depot indices seen up close this run.
@@ -127,9 +129,17 @@ func _draw() -> void:
 		var col := ICE_COLOR if h.kind == RegionPlan.HallKind.FREEZER else HEAT_COLOR
 		draw_colored_polygon(corners.slice(0, 4), Color(col, 0.25))
 		draw_polyline(corners, col, 1.5, true)
-	# Depots seen.
+	# Remote depots: always marked.
+	for i in plan.depots.size():
+		var d: Dictionary = plan.depots[i]
+		if not d.get("remote", false):
+			continue
+		_draw_remote(to_chart(d.pos), d, seen_depots.has(i), font)
+	# Roadside depots seen.
 	for i: int in seen_depots:
 		var d: Dictionary = plan.depots[i]
+		if d.get("remote", false):
+			continue
 		var p := to_chart(d.pos)
 		var col := DEPOT_COLOR if d.stock > 0.05 else DRY_COLOR
 		draw_polyline(PackedVector2Array([p + Vector2(0, -6), p + Vector2(6, 0), p + Vector2(0, 6), p + Vector2(-6, 0), p + Vector2(0, -6)]), col, 2.0)
@@ -172,10 +182,37 @@ func _draw() -> void:
 	var y := size.y - 18.0
 	draw_line(Vector2(size.x - 20 - bar_m * _scale, y), Vector2(size.x - 20, y), Color(1, 1, 1, 0.7), 2.0)
 	draw_string(font, Vector2(size.x - 20 - bar_m * _scale, y - 6), "%d km" % roundi(bar_m / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.7))
-	y = size.y - 92.0
+	y = size.y - 109.0
+	draw_rect(Rect2(6, y - 14.0, 196, 112), Color(0.06, 0.045, 0.08, 0.9))
 	for item in [["road", ROAD_COLOR], ["freezer (ice)", ICE_COLOR], ["oven (heat)", HEAT_COLOR], ["fuel depot", DEPOT_COLOR], ["dry depot", DRY_COLOR]]:
 		draw_line(Vector2(14, y), Vector2(34, y), item[1], 4.0)
 		draw_string(font, Vector2(42, y + 5), item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.7))
 		y += 17.0
+	_draw_drop(Vector2(24, y - 1), 6.0, REMOTE_COLOR, true)
+	draw_string(font, Vector2(42, y + 5), "remote fuel (off road)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.7))
 	draw_string(font, Vector2(size.x - 30, 26), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.7))
 	draw_line(Vector2(size.x - 25, 32), Vector2(size.x - 25, 52), Color(1, 1, 1, 0.7), 2.0)
+
+
+## A remote depot: a fuel drop inside a ring, filled until it has been drunk dry.
+func _draw_remote(p: Vector2, d: Dictionary, seen: bool, font: Font) -> void:
+	var empty: bool = d.stock <= 0.05
+	var col := DRY_COLOR if empty else REMOTE_COLOR
+	draw_circle(p, 11.0, Color(col, 0.16))
+	draw_arc(p, 11.0, 0.0, TAU, 24, col, 1.5, true)
+	_draw_drop(p, 6.5, col, not empty)
+	if seen or zoom >= 3.0:
+		var text := "DRY" if empty else ("%d L" % roundi(d.stock) if seen else "FUEL")
+		draw_string(font, p + Vector2(14, 4), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+
+
+## A fuel drop shape centred on p.
+func _draw_drop(p: Vector2, r: float, col: Color, filled: bool) -> void:
+	var pts := PackedVector2Array([p + Vector2(0, -r * 1.5)])
+	for k in 13:
+		var a := -PI * 0.15 + PI * 1.3 * k / 12.0
+		pts.append(p + Vector2(0, r * 0.25) + Vector2(cos(a), sin(a)) * r)
+	if filled:
+		draw_colored_polygon(pts, col)
+	pts.append(pts[0])
+	draw_polyline(pts, col, 1.5, true)

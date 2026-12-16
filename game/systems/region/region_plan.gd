@@ -13,6 +13,9 @@ const HALL_NAMES := ["freezer", "oven"]
 const HALL_FLAT_M := 30.0
 const HALL_BLEND_M := 150.0
 const ZONE_NAMES := ["open land", "broken country", "tower approach", "tower base"]
+## Road meshes sit this far above their nominal height (so the tarmac never z-fights
+## the flattened ground under it).
+const ROAD_LIFT := 0.05
 
 var tuning: RegionTuning
 var seed_text := ""
@@ -29,7 +32,8 @@ var true_tower := -1
 var shelters: Array[Dictionary] = []
 var start_shelter := -1
 ## {a, b (shelter indices; b is -1 for a tower ramp road), points: PackedVector2Array,
-##  heights: PackedFloat32Array, length, zone, ice_from, ice_to, heat_from, heat_to (point
+##  heights: PackedFloat32Array (the ground beside the road), lift: PackedFloat32Array (how
+##  far the embankment raises the road above that ground), length, zone, ice_from, ice_to, heat_from, heat_to (point
 ##  indices of the stretch inside a freezer or an oven, -1 none)}
 var roads: Array[Dictionary] = []
 ## The giant halls roads drive through: drive-in freezers (icy floor) and industrial ovens
@@ -40,7 +44,9 @@ var roads: Array[Dictionary] = []
 var halls: Array[Dictionary] = []
 ## Chunk key -> Array of hall indices whose footprint (plus blend) touches the chunk.
 var chunk_halls := {}
-## {pos: Vector2, height, road, capacity, stock, dry: bool, required: bool}
+## {pos: Vector2, height, road (-1 for a remote depot), capacity, stock, dry: bool,
+##  required: bool, remote: bool}. Remote depots stand out in the open between the roads
+##  and are on the shelter map from the start.
 var depots: Array[Dictionary] = []
 
 ## Chunk key -> Array of [road, first point, last point] pieces that lie in the chunk (all
@@ -239,6 +245,70 @@ func height_at(p: Vector2) -> float:
 	return h
 
 
+## Height of the road's embankment surface (tarmac, shoulder or side slope, as drawn)
+## at a map point, or NAN where no embankment reaches. Thread-safe.
+func road_top_at(p: Vector2) -> float:
+	var best := NAN
+	var segs: PackedInt32Array = chunk_segments.get(chunk_key_of(p), PackedInt32Array())
+	for k in range(0, segs.size(), 2):
+		var r: Dictionary = roads[segs[k]]
+		var i := segs[k + 1]
+		var pts: PackedVector2Array = r.points
+		var a := pts[i]
+		var ab := pts[i + 1] - a
+		var tt := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+		var d := p.distance_to(a + ab * tt)
+		var hs: PackedFloat32Array = r.heights
+		var ls: PackedFloat32Array = r.lift
+		var lift := lerpf(ls[i], ls[i + 1], tt)
+		var above := embankment(d, lift)
+		if is_nan(above):
+			continue
+		var h := lerpf(hs[i], hs[i + 1], tt) + above + ROAD_LIFT
+		if is_nan(best) or h > best:
+			best = h
+	return best
+
+
+## Distance from a map point to the nearest road centre line in its chunk (INF if none
+## comes near). Thread-safe.
+func road_distance(p: Vector2) -> float:
+	var best := INF
+	var segs: PackedInt32Array = chunk_segments.get(chunk_key_of(p), PackedInt32Array())
+	for k in range(0, segs.size(), 2):
+		var pts: PackedVector2Array = roads[segs[k]].points
+		var a := pts[segs[k + 1]]
+		var ab := pts[segs[k + 1] + 1] - a
+		var tt := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+		best = minf(best, p.distance_to(a + ab * tt))
+	return best
+
+
+## How far an embankment reaches from a road's centre line at full height.
+func embankment_reach() -> float:
+	var t := tuning
+	return t.road_width_m * 0.5 + t.road_shoulder_m + t.road_raise_m * t.road_batter
+
+
+## Embankment height above the ground beside it, `d` metres from a road's centre line
+## where the road is lifted by `lift`: flat across the tarmac and shoulder, then down the
+## side slope. NAN past the slope's foot.
+func embankment(d: float, lift: float) -> float:
+	var t := tuning
+	var top := t.road_width_m * 0.5 + shoulder_width(lift)
+	if d <= top:
+		return lift
+	var h := lift - (d - top) / t.road_batter
+	return h if h >= 0.0 else NAN
+
+
+## The shoulder narrows to nothing where the road ramps down to ground level.
+func shoulder_width(lift: float) -> float:
+	if tuning.road_raise_m <= 0.0:
+		return 0.0
+	return tuning.road_shoulder_m * clampf(lift / tuning.road_raise_m, 0.0, 1.0)
+
+
 func _road_weight(d: float) -> float:
 	var flat := tuning.road_width_m / 2.0 + tuning.road_flat_m
 	return 1.0 - smoothstep(flat, flat + tuning.road_blend_m, d)
@@ -360,8 +430,9 @@ func summary() -> String:
 	for r in roads:
 		length += r.length
 	var freezers := halls.filter(func(h): return h.kind == HallKind.FREEZER).size()
-	return "Seed %s: %d towers, %d shelters, %d roads (%.0f km), %d freezers, %d ovens, %d depots (%.0f L), region %.0f x %.0f km%s" % [
+	var remote := depots.filter(func(d): return d.remote).size()
+	return "Seed %s: %d towers, %d shelters, %d roads (%.0f km), %d freezers, %d ovens, %d depots (%d remote, %.0f L), region %.0f x %.0f km%s" % [
 		seed_text, towers.size(), shelters.size(), roads.size(), length / 1000.0, freezers,
-		halls.size() - freezers, depots.size(),
+		halls.size() - freezers, depots.size(), remote,
 		depot_litres_left(), bounds.size.x / 1000.0, bounds.size.y / 1000.0,
 		"" if attempts == 0 else ", %d reseeds" % attempts]

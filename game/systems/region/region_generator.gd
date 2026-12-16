@@ -7,7 +7,10 @@ extends RefCounted
 ##   3b. halls   giant drive-in freezers and industrial ovens over some links (placed
 ##               before the roads take their heights, so their floors are flat)
 ##   4. links    ice inside the freezers, heat inside the ovens, doorways in hall walls
-##   5. depots   off the road along every link longer than one stock tank
+##   4b. lift    roads run on a low embankment, ramping down to ground level at pads and
+##               hall doors
+##   5. depots   off the road along every link longer than one stock tank, and remote
+##               depots out in the open between the roads
 ##   6. validate every shelter reachable, every tower by two routes; else reseed
 ## The same seed text gives the same plan on every machine.
 
@@ -51,8 +54,10 @@ func _build(plan: RegionPlan) -> String:
 	_add_ramps(plan)
 	_mark_hall_stretches(plan)
 	_cut_doors(plan)
+	_lift_roads(plan)
 	_place_depots(plan)
 	_index(plan)
+	_place_remote_depots(plan)
 	_settle_depots(plan)
 	return _validate(plan)
 
@@ -246,7 +251,7 @@ func _link_shelters(plan: RegionPlan) -> String:
 	for key: Vector2i in keys:
 		var ri := plan.roads.size()
 		plan.roads.append({a = key.x, b = key.y, points = PackedVector2Array(), heights = PackedFloat32Array(),
-			length = 0.0, zone = maxi(plan.shelters[key.x].zone, plan.shelters[key.y].zone),
+			lift = PackedFloat32Array(), length = 0.0, zone = maxi(plan.shelters[key.x].zone, plan.shelters[key.y].zone),
 			ice_from = -1, ice_to = -1, heat_from = -1, heat_to = -1})
 		plan.shelters[key.x].links.append(ri)
 		plan.shelters[key.y].links.append(ri)
@@ -416,6 +421,9 @@ func _shape(plan: RegionPlan, r: Dictionary, a: Vector2, b: Vector2, ha: float, 
 		hs[k] = h
 	r.points = pts
 	r.heights = hs
+	var lift := PackedFloat32Array()
+	lift.resize(pts.size())
+	r.lift = lift
 	r.length = total
 
 
@@ -426,7 +434,7 @@ func _add_ramps(plan: RegionPlan) -> void:
 		var base: Dictionary = plan.shelters[t.base_shelter]
 		t.ramp_height = base.height
 		var r := {a = t.base_shelter, b = -1, points = PackedVector2Array(), heights = PackedFloat32Array(),
-			length = 0.0, zone = RegionPlan.Zone.BASE, ice_from = -1, ice_to = -1, heat_from = -1,
+			lift = PackedFloat32Array(), length = 0.0, zone = RegionPlan.Zone.BASE, ice_from = -1, ice_to = -1, heat_from = -1,
 			heat_to = -1, tower = ti}
 		_shape(plan, r, base.pos, t.ramp, base.height, base.height, 0.0)
 		plan.roads.append(r)
@@ -510,6 +518,33 @@ func _cut_doors(plan: RegionPlan) -> void:
 					h.doors.append({side = side, at = at, width = _t.hall_door_width_m})
 
 
+# 4b. Embankments --------------------------------------------------------------------
+
+## Every road runs `road_raise_m` above the ground beside it, ramping down to ground level
+## over `road_ramp_m` where it meets a shelter or tower ramp pad and where it runs into a
+## hall (whose floor is the road there).
+func _lift_roads(plan: RegionPlan) -> void:
+	var raise := _t.road_raise_m
+	var ramp := _t.road_ramp_m
+	var pad := _t.pad_radius_m + 6.0
+	for r in plan.roads:
+		var pts: PackedVector2Array = r.points
+		var lift := PackedFloat32Array()
+		lift.resize(pts.size())
+		var along := 0.0
+		var total: float = r.length
+		for k in pts.size():
+			if k > 0:
+				along += pts[k].distance_to(pts[k - 1])
+			var f := smoothstep(pad, pad + ramp, along) * smoothstep(pad, pad + ramp, total - along)
+			var key := plan.chunk_key_of(pts[k])
+			for hi: int in plan.chunk_halls.get(key, []):
+				var out := _outside_distance(plan.halls[hi], pts[k])
+				f *= smoothstep(12.0, 12.0 + ramp, out)
+			lift[k] = raise * f
+		r.lift = lift
+
+
 # 5. Depots ---------------------------------------------------------------------------
 
 func _place_depots(plan: RegionPlan) -> void:
@@ -548,7 +583,54 @@ func _depot_on(plan: RegionPlan, ri: int, f: float, required: bool, gap: float) 
 		if _near_wall(plan, pos):
 			pos = pts[k] + dir.orthogonal() * side * _t.depot_offset_min_m
 	plan.depots.append({pos = pos, height = 0.0, road = ri,
-		capacity = cap, stock = 0.0 if dry else cap, dry = dry, required = required})
+		capacity = cap, stock = 0.0 if dry else cap, dry = dry, required = required, remote = false})
+
+
+## Remote depots: dart thrown over the open ground between the roads, well away from any
+## road, hall or tower, so finding fuel means leaving the road. Never dry, and generous.
+func _place_remote_depots(plan: RegionPlan) -> void:
+	var space := _t.s(_t.remote_depot_spacing_m)
+	var road_gap := _t.s(_t.remote_depot_road_m)
+	var inner := plan.bounds.grow(-_t.s(1500.0))
+	if inner.size.x <= 0.0 or inner.size.y <= 0.0:
+		return
+	var want := int(inner.get_area() / (space * space))
+	var placed := PackedVector2Array()
+	var tries := want * 40
+	var keep_tower := _dome_radius() + _t.s(600.0)
+	for k in tries:
+		if placed.size() >= want:
+			break
+		var p := Vector2(_rng.randf_range(inner.position.x, inner.end.x), _rng.randf_range(inner.position.y, inner.end.y))
+		var ok := true
+		for q in placed:
+			if q.distance_to(p) < space * 0.75:
+				ok = false
+				break
+		if not ok or plan.tower_distance(p) < keep_tower:
+			continue
+		if plan.hall_at(p, RegionPlan.HALL_FLAT_M + RegionPlan.HALL_BLEND_M + 60.0) >= 0:
+			continue
+		if _near_road(plan, p, road_gap):
+			continue
+		placed.append(p)
+		var cap := roundf(_rng.randf_range(_t.remote_stock_min_l, _t.remote_stock_max_l))
+		plan.depots.append({pos = p, height = 0.0, road = -1, capacity = cap, stock = cap,
+			dry = false, required = false, remote = true})
+
+
+## True if any road's centre line comes within `gap` of a map point.
+func _near_road(plan: RegionPlan, p: Vector2, gap: float) -> bool:
+	for key in plan.chunks_near(p, gap):
+		var segs: PackedInt32Array = plan.chunk_segments.get(key, PackedInt32Array())
+		for k in range(0, segs.size(), 2):
+			var pts: PackedVector2Array = plan.roads[segs[k]].points
+			var a := pts[segs[k + 1]]
+			var ab := pts[segs[k + 1] + 1] - a
+			var tt := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+			if p.distance_to(a + ab * tt) < gap:
+				return true
+	return false
 
 
 ## True within 30 m of a hall wall (a depot there would stand in it).
@@ -628,7 +710,7 @@ func _settle_depots(plan: RegionPlan) -> void:
 	for d in plan.depots:
 		d.height = plan.height_at(d.pos)
 	for d in plan.depots:
-		plan.pads.append({pos = d.pos, height = d.height, radius = 16.0})
+		plan.pads.append({pos = d.pos, height = d.height, radius = _t.remote_pad_radius_m if d.remote else 16.0})
 	_index_pads(plan, _t.chunk_size_m)
 
 

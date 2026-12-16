@@ -3,6 +3,7 @@ extends SceneTree
 ## true tower, shelters thinning toward towers, a joined-up road graph with two ways into
 ## every tower, depots on every link longer than a tank, freezers and ovens over roads,
 ## container yards clear of the roads), seeds (same seed, same map),
+## roads on embankments, remote depots off the road, rail crossings and solid rails,
 ## then the streamed level: the rover starts in a shelter on the ground, drives a road,
 ## the floating origin shifts without a jolt, curvature is on, depots pump and stay
 ## spent, yard robots roll, the halls stream in with icy and hot floors, and shelters
@@ -133,6 +134,104 @@ func _check_plan(plan: RegionPlan) -> void:
 	var mid: int = r0.points.size() / 2
 	var dh := absf(plan.height_at(r0.points[mid]) - r0.heights[mid])
 	_check(dh < 0.1, "ground under a road sits at the road's height (%.3f m off)" % dh)
+	_check_embankments(plan)
+	_check_remote_depots(plan)
+	_check_crossings(plan)
+
+
+## Roads ride on a low embankment that ramps to ground level at their ends, with side
+## slopes gentle enough to drive.
+func _check_embankments(plan: RegionPlan) -> void:
+	var t := plan.tuning
+	var ends_ok := true
+	var raised := 0
+	var long_roads := 0
+	for r in plan.roads:
+		var ls: PackedFloat32Array = r.lift
+		ends_ok = ends_ok and ls.size() == (r.points as PackedVector2Array).size() and ls[0] < 0.01 and ls[ls.size() - 1] < 0.01
+		var mid: Vector2 = (r.points as PackedVector2Array)[ls.size() / 2]
+		if r.length > 800.0 and plan.hall_at(mid, t.road_ramp_m + 20.0) < 0:
+			long_roads += 1
+			if absf(ls[ls.size() / 2] - t.road_raise_m) < 0.01:
+				raised += 1
+	_check(ends_ok, "roads ramp down to ground level at shelters and ramps")
+	_check(raised == long_roads, "roads run %.1f m above the ground between (%d/%d)" % [t.road_raise_m, raised, long_roads])
+	# Across a raised road: deck, shoulder, then the slope down to the ground.
+	var r: Dictionary = plan.roads[0]
+	var pts: PackedVector2Array = r.points
+	var k := pts.size() / 2
+	var side := (pts[k + 1] - pts[k - 1]).normalized().orthogonal()
+	var base: float = r.heights[k]
+	var lift: float = r.lift[k]
+	var top := t.road_width_m * 0.5 + t.road_shoulder_m
+	var deck := plan.road_top_at(pts[k]) - base - RegionPlan.ROAD_LIFT
+	var mid_slope := plan.road_top_at(pts[k] + side * (top + lift * t.road_batter * 0.5)) - base - RegionPlan.ROAD_LIFT
+	var beyond := plan.road_top_at(pts[k] + side * (top + lift * t.road_batter + 3.0))
+	print("  embankment: deck %.2f m, half way down the slope %.2f m" % [deck, mid_slope])
+	_check(absf(deck - lift) < 0.05, "the deck sits on the embankment (%.2f m up)" % deck)
+	_check(absf(mid_slope - lift * 0.5) < 0.1, "...and its side slopes down 1 in %.0f" % t.road_batter)
+	_check(is_nan(beyond), "...to the ground beside it")
+
+
+## Remote depots: plenty, all well off the road, none in a hall, full, on flat pads.
+func _check_remote_depots(plan: RegionPlan) -> void:
+	var t := plan.tuning
+	var remote := plan.depots.filter(func(d): return d.remote)
+	_check(remote.size() >= 20, "remote fuel depots out between the roads (%d)" % remote.size())
+	var gap := INF
+	var halls_ok := true
+	var flat_ok := true
+	for d: Dictionary in remote:
+		var p: Vector2 = d.pos
+		for r in plan.roads:
+			var rp: PackedVector2Array = r.points
+			if not Rect2(rp[0], Vector2.ZERO).expand(rp[rp.size() - 1]).grow(r.length * 0.5 + t.s(t.remote_depot_road_m)).has_point(p):
+				continue
+			for m in rp.size() - 1:
+				gap = minf(gap, Geometry2D.get_closest_point_to_segment(p, rp[m], rp[m + 1]).distance_to(p))
+		halls_ok = halls_ok and plan.hall_at(p, 100.0) < 0
+		flat_ok = flat_ok and absf(plan.height_at(p + Vector2(8.0, 5.0)) - d.height) < 0.05
+	_check(gap >= t.s(t.remote_depot_road_m) - 0.5, "...every one at least %.0f m from any road (closest %.0f m)" % [t.s(t.remote_depot_road_m), gap])
+	_check(halls_ok, "...none in a freezer or oven")
+	_check(remote.all(func(d): return d.stock > 0.0 and d.road == -1), "...all full, and on no road's list")
+	_check(flat_ok, "...each on a flat pad")
+
+
+## Level crossings where yard rails meet roads: panels, signals, and solid rail elsewhere
+## but never on a road's embankment.
+func _check_crossings(plan: RegionPlan) -> void:
+	var t := plan.tuning
+	var key := plan.chunk_key_of(plan.shelters[plan.start_shelter].pos)
+	var panels := 0
+	var signals := 0
+	var rails := 0
+	var off_road_ok := true
+	var signals_clear := true
+	for dj in range(-3, 4):
+		for di in range(-3, 4):
+			var k := key + Vector2i(di, dj)
+			var yard := ContainerYard.layout(plan, k, plan.chunk_heights(k, t.cell_m), t.cell_m, true)
+			panels += (yard.panels as PackedFloat32Array).size() / 16
+			signals += (yard.signals as Array).size()
+			var origin := Vector2(k) * t.chunk_size_m
+			for sig: Dictionary in yard.signals:
+				var sp: Vector3 = sig.pos
+				signals_clear = signals_clear and plan.road_distance(origin + Vector2(sp.x, sp.z)) > plan.embankment_reach()
+			for c: Array in yard.colliders:
+				if not _is_rail(c):
+					continue
+				rails += 1
+				var at := origin + Vector2(c[0].origin.x, c[0].origin.z)
+				off_road_ok = off_road_ok and is_nan(plan.road_top_at(at))
+	_check(rails > 100, "yard rails are solid (%d rail pieces round the start)" % rails)
+	_check(off_road_ok, "...except where they cross a road")
+	_check(panels > 0 and signals > 0, "level crossings where rails meet roads (%d panels, %d signals)" % [panels, signals])
+	_check(signals_clear, "...with their signals off the road")
+
+
+static func _is_rail(c: Array) -> bool:
+	var size: Vector3 = c[1]
+	return not c[2] and is_equal_approx(size.y, ContainerYard.RAIL_BLOCK) and is_equal_approx(size.z, ContainerYard.RAIL_WIDTH)
 
 
 func _check_level() -> void:
@@ -224,6 +323,27 @@ func _check_level() -> void:
 	if di >= 0:
 		await _visit_depot(level, world, rover, fuel, plan, di)
 
+	# A remote depot out between the roads: beacon mast, and a pump like any other.
+	var ri_depot := -1
+	for i in plan.depots.size():
+		if plan.depots[i].remote and (ri_depot < 0 or world.rover_map().distance_to(plan.depots[i].pos) < world.rover_map().distance_to(plan.depots[ri_depot].pos)):
+			ri_depot = i
+	_check(ri_depot >= 0, "a remote depot to find")
+	if ri_depot >= 0:
+		world.build_around(plan.depots[ri_depot].pos)
+		await _frames(2)
+		var remote_node: FuelDepot = null
+		for n in rover.get_tree().get_nodes_in_group(&"depot"):
+			if (n as FuelDepot).record == plan.depots[ri_depot]:
+				remote_node = n
+		_check(remote_node != null and remote_node.remote and remote_node.has_node(^"Strobe"), "...it streams in with its beacon mast")
+		await _visit_depot(level, world, rover, fuel, plan, ri_depot)
+
+	# Roads are raised: drive at one from the side, up the slope, across and down.
+	await _cross_embankment(world, rover, plan)
+	# Yard rails are solid away from the crossings.
+	await _rail_blocks(world, rover)
+
 	# The giant halls and the yard robots.
 	await _check_robots(world)
 	await _visit_hall(world, rover, plan, RegionPlan.HallKind.FREEZER)
@@ -299,6 +419,8 @@ func _check_halls(plan: RegionPlan) -> void:
 			robots += (yard.robots as Array).size()
 			var origin := Vector2(k) * t.chunk_size_m
 			for c: Array in yard.colliders:
+				if _is_rail(c):
+					continue  # rails cross roads (checked in _check_crossings)
 				var centre := origin + Vector2(c[0].origin.x, c[0].origin.z)
 				var segs: PackedInt32Array = plan.chunk_segments.get(k, PackedInt32Array())
 				for m in range(0, segs.size(), 2):
@@ -396,6 +518,105 @@ func _visit_depot(_level: Node, world: RegionWorld, rover: Rover, fuel: FuelTank
 		if (n as FuelDepot).record == dp:
 			again = n
 	_check(again != null and again != node and is_equal_approx(again.stock(), left), "depots never refill (%.1f L after streaming back in)" % (again.stock() if again else -1.0))
+
+
+## Bodies a test drive would hit near a world point, other than ground, roads and
+## embankments (which carry a surface).
+func _obstacles(rover: Rover, at: Vector3, radius: float) -> int:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = radius
+	q.shape = sphere
+	q.transform = Transform3D(Basis.IDENTITY, at)
+	q.exclude = [rover.get_rid()]
+	var count := 0
+	for hit in rover.get_world_3d().direct_space_state.intersect_shape(q, 32):
+		if not (hit.collider as Object).has_meta(&"surface"):
+			count += 1
+	return count
+
+
+func _cross_embankment(world: RegionWorld, rover: Rover, plan: RegionPlan) -> void:
+	var t := plan.tuning
+	var here := world.rover_map()
+	# A raised stretch of road near the rover with clear ground both sides.
+	var best := []
+	for ri in plan.roads.size():
+		var r: Dictionary = plan.roads[ri]
+		var pts: PackedVector2Array = r.points
+		for k in range(4, pts.size() - 4, 3):
+			if r.lift[k] < t.road_raise_m - 0.01 or pts[k].distance_to(here) > 2500.0:
+				continue
+			best.append([pts[k].distance_to(here), ri, k])
+	best.sort_custom(func(a, b): return a[0] < b[0])
+	var started := false
+	for cand: Array in best.slice(0, 40):
+		var r: Dictionary = plan.roads[cand[1]]
+		var pts: PackedVector2Array = r.points
+		var k: int = cand[2]
+		var side := (pts[k + 1] - pts[k - 1]).normalized().orthogonal()
+		world.build_around(pts[k])
+		await _frames(2)
+		var clear := true
+		for f: float in [-20.0, -10.0, 0.0, 10.0, 20.0]:
+			var m := pts[k] + side * f
+			clear = clear and _obstacles(rover, world.map_to_world(m, plan.height_at(m) + 1.5), 4.0) == 0
+		if not clear:
+			continue
+		started = true
+		var from := pts[k] + side * 20.0
+		var face := Vector3(-side.x, 0.0, -side.y)
+		rover.global_transform = Transform3D(Basis.looking_at(-face, Vector3.UP), world.map_to_world(from, plan.height_at(from) + 0.9))
+		rover.linear_velocity = Vector3.ZERO
+		rover.angular_velocity = Vector3.ZERO
+		rover.input_override = func(): return {accelerate = 0.0, reverse = 0.0, steer = 0.0, handbrake = true}
+		await _seconds(1.0)
+		rover.input_override = func(): return {accelerate = 0.6, reverse = 0.0, steer = 0.0, handbrake = false}
+		var on_road := false
+		var top_y := -INF
+		for n in 32:
+			await _seconds(0.25)
+			on_road = on_road or rover.surface.display_name == "Road"
+			top_y = maxf(top_y, rover.global_position.y - (plan.height_at(world.rover_map())))
+		var crossed := (world.rover_map() - pts[k]).dot(side) < -8.0
+		print("  embankment drive: on road %s, %.1f m past the far side, upright %s" % [on_road, -(world.rover_map() - pts[k]).dot(side), not rover.is_tipped()])
+		_check(on_road and crossed and not rover.is_tipped(), "the rover drives up a road's side slope, across and down the other side")
+		break
+	_check(started, "...found a raised road with clear ground beside it")
+	rover.input_override = func(): return {accelerate = 0.0, reverse = 1.0, steer = 0.0, handbrake = true}
+	await _seconds(1.0)
+
+
+func _rail_blocks(world: RegionWorld, rover: Rover) -> void:
+	var tried := false
+	for yard: StaticBody3D in world.get_node("Chunks").find_children("Yard", "StaticBody3D", true, false):
+		for owner_id in yard.get_shape_owners():
+			var shape := yard.shape_owner_get_shape(owner_id, 0) as BoxShape3D
+			if shape == null or not is_equal_approx(shape.size.y, ContainerYard.RAIL_BLOCK) or shape.size.x < 30.0:
+				continue
+			var xf: Transform3D = yard.global_transform * yard.shape_owner_get_transform(owner_id)
+			if xf.origin.distance_to(rover.global_position) > 600.0:
+				continue
+			var across := xf.basis.z.normalized()
+			var rail_map := world.world_to_map(xf.origin)
+			for sgn: float in [1.0, -1.0]:
+				var spot := xf.origin + across * sgn * 7.0
+				if _obstacles(rover, spot + Vector3.UP * 1.8, 3.6) > 0:
+					continue
+				tried = true
+				rover.global_transform = Transform3D(Basis.looking_at(across * sgn, Vector3.UP), spot + Vector3.UP * 0.9)
+				rover.linear_velocity = Vector3.ZERO
+				rover.angular_velocity = Vector3.ZERO
+				rover.input_override = func(): return {accelerate = 1.0, reverse = 0.0, steer = 0.0, handbrake = false}
+				await _seconds(5.0)
+				var moved := world.rover_map() - rail_map
+				var off := Vector3(moved.x, 0.0, moved.y).dot(across) * sgn
+				print("  rail test: rover %.1f m from the rail's centre line (started 7.0)" % off)
+				_check(off > 0.5, "a yard rail stops the rover (%.1f m short of it)" % off)
+				rover.input_override = func(): return {accelerate = 0.0, reverse = 1.0, steer = 0.0, handbrake = true}
+				await _seconds(1.0)
+				return
+	_check(tried, "...found a rail to drive at")
 
 
 func _mean(values: Array) -> float:
