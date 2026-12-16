@@ -12,6 +12,7 @@ extends RefCounted
 ##   5. depots   off the road along every link longer than one stock tank, and remote
 ##               depots out in the open between the roads
 ##   6. validate every shelter reachable, every tower by two routes; else reseed
+##   7. clues    the environmental clues that point to the true tower (TowerClues)
 ## The same seed text gives the same plan on every machine.
 
 const MAX_ATTEMPTS := 24
@@ -33,6 +34,7 @@ static func generate(seed_text: String, tuning: RegionTuning) -> RegionPlan:
 		plan.attempts = attempt
 		var why := gen._build(plan)
 		if why.is_empty():
+			TowerClues.place(plan)
 			return plan
 		print_verbose("Region seed %s attempt %d rejected: %s" % [seed_text, attempt, why])
 	push_error("RegionGenerator: no valid map for seed %s" % seed_text)

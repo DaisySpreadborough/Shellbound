@@ -24,17 +24,20 @@ var seed_int := 0
 var attempts := 0
 var bounds := Rect2()
 
-## {name, pos: Vector2, height, base_shelter: int, ramp: Vector2, ramp_height, is_true: bool}
+## {name, pos: Vector2, height, base_shelter: int, ramp: Vector2, ramp_height, is_true: bool,
+##  mark: int (its TowerMarks symbol), ramp_state: "open" | "sealed" | "collapsed"}
 var towers: Array[Dictionary] = []
 var true_tower := -1
 ## {label, pos: Vector2, height, zone: Zone, tower: int (base shelters only, else -1),
-##  links: Array[int] (road indices)}
+##  links: Array[int] (road indices), manifest: Array[int] (towers whose marks the crate
+##  stack outside shows; empty for none)}
 var shelters: Array[Dictionary] = []
 var start_shelter := -1
 ## {a, b (shelter indices; b is -1 for a tower ramp road), points: PackedVector2Array,
 ##  heights: PackedFloat32Array (the ground beside the road), lift: PackedFloat32Array (how
 ##  far the embankment raises the road above that ground), length, zone, ice_from, ice_to, heat_from, heat_to (point
-##  indices of the stretch inside a freezer or an oven, -1 none)}
+##  indices of the stretch inside a freezer or an oven, -1 none), worn: bool (on a route
+##  to the true tower: deep tyre ruts), cable: bool (cable trays along its verge)}
 var roads: Array[Dictionary] = []
 ## The giant halls roads drive through: drive-in freezers (icy floor) and industrial ovens
 ## (hot floor). {kind: HallKind, centre: Vector2, axis: Vector2 (unit, along the hall),
@@ -48,6 +51,11 @@ var chunk_halls := {}
 ##  required: bool, remote: bool}. Remote depots stand out in the open between the roads
 ##  and are on the shelter map from the start.
 var depots: Array[Dictionary] = []
+## Abandoned convoy trucks, each pointed the way its road leads to the true tower:
+## {pos: Vector2, dir: Vector2 (unit, the way it faces), road, burnt: bool, height, tint}.
+var convoys: Array[Dictionary] = []
+## Road distance from each shelter to the true tower's base shelter.
+var clue_distance := PackedFloat32Array()
 
 ## Chunk key -> Array of [road, first point, last point] pieces that lie in the chunk (all
 ## but their last point, which starts the next piece).

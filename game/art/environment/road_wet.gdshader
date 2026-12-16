@@ -12,6 +12,9 @@ uniform float wet_roughness = 0.04;
 // Fraction of the road covered by standing water.
 uniform float puddle_amount : hint_range(0.0, 1.0) = 0.38;
 uniform float puddle_scale = 0.18;
+// Heavy traffic (TowerClues): polished wheel ruts down both lanes, holding water, and
+// oil darkening the lane centres. UV.x runs 0..1 across the road.
+uniform float ruts : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 world_pos;
 
@@ -31,7 +34,22 @@ void fragment() {
 	float damp = smoothstep(1.0 - puddle_amount - 0.15, 1.0 - puddle_amount, n);
 	vec3 c = tar_color * (0.85 + grain * 0.3);
 	c = mix(c, wet_color, damp * 0.6 + puddle * 0.4);
+	float rough = mix(mix(dry_roughness, 0.25, damp), wet_roughness, puddle);
+	if (ruts > 0.0) {
+		float u = UV.x;
+		float wander = (sb_noise(vec2(p.x + p.y, 0.0) * 0.05) - 0.5) * 0.03;
+		float rut = 0.0;
+		for (int k = 0; k < 4; k++) {
+			float centre = (k < 2 ? 0.25 : 0.75) + (k % 2 == 0 ? -0.14 : 0.14) + wander;
+			rut = max(rut, 1.0 - smoothstep(0.02, 0.055, abs(u - centre)));
+		}
+		rut *= ruts * (0.75 + 0.25 * grain);
+		float oil = (1.0 - smoothstep(0.0, 0.08, min(abs(u - 0.25), abs(u - 0.75)))) * ruts;
+		c = mix(c, wet_color * 0.7, rut * 0.75);
+		c = mix(c, c * 0.6, oil * 0.6 * sb_fbm(p * 0.6));
+		rough = mix(rough, wet_roughness * 2.0, rut * 0.8);
+	}
 	ALBEDO = c;
-	ROUGHNESS = mix(mix(dry_roughness, 0.25, damp), wet_roughness, puddle);
+	ROUGHNESS = rough;
 	SPECULAR = mix(0.5, 0.7, puddle);
 }

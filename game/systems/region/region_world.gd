@@ -53,11 +53,13 @@ var _shelters := {}  # shelter index -> Shelter
 var _depots := {}  # depot index -> FuelDepot
 var _towers := {}  # tower index -> TowerSite
 var _halls := {}  # hall index -> IndustrialHall
+var _convoys := {}  # convoy truck index -> ConvoyWreck
 var _shelter_state := {}  # shelter index -> {visited}
 var _props: Array = []  # [node, map position, base height]
 var _stream_clock := 0.0
 var _ground_mats := {}  # rough? -> ShaderMaterial
 var _road_mat: ShaderMaterial
+var _worn_mat: ShaderMaterial
 var _ice_mat: ShaderMaterial
 var _hot_mat: ShaderMaterial
 var _bank_mat: ShaderMaterial
@@ -96,6 +98,8 @@ func setup(p: RegionPlan, start_map: Vector2, r: Rover, sky: ShaderMaterial, flo
 
 
 func _exit_tree() -> void:
+	if _sky:
+		_sky.set_shader_parameter(&"clue_lamps", false)
 	curve_radius = 0.0
 	RenderingServer.global_shader_parameter_set(&"sb_curve_radius", 0.0)
 	RenderingServer.global_shader_parameter_set(&"sb_origin", Vector2.ZERO)
@@ -327,13 +331,15 @@ func _build_chunk(key: Vector2i, cell: float, near: bool) -> Dictionary:
 		ground.append({kind = kind, indices = idx, faces = faces})
 	var roads: Array = []
 	var posts := PackedVector3Array()
+	var cables: Array[Transform3D] = []
 	for piece: Array in plan.chunk_pieces.get(key, []):
 		roads.append(_ribbon(piece, origin, near))
 		if near:
 			_post_spots(piece, origin, posts)
+		_cable_spans(piece, origin, cables)
 	var yard := ContainerYard.layout(plan, key, heights, cell, near)
 	return {key = key, cell = cell, near = near, verts = verts, normals = normals, ground = ground,
-		roads = roads, posts = posts, yard = yard}
+		roads = roads, posts = posts, cables = cables, yard = yard}
 
 
 ## A road piece as a flat ribbon following its centre line, relative to the chunk corner,
@@ -397,7 +403,7 @@ func _ribbon(piece: Array, origin: Vector2, near: bool) -> Dictionary:
 			faces.append(verts[m])
 		for m in bank_i:
 			bank_faces.append(bank[m])
-	return {icy = icy, hot = hot, verts = verts, normals = normals, uvs = uvs, indices = indices, faces = faces,
+	return {icy = icy, hot = hot, worn = r.get("worn", false), verts = verts, normals = normals, uvs = uvs, indices = indices, faces = faces,
 		bank = bank, bank_normals = bank_n, bank_indices = bank_i, bank_faces = bank_faces}
 
 
@@ -433,6 +439,41 @@ func _post_spots(piece: Array, origin: Vector2, out: PackedVector3Array) -> void
 			var p := pts[k] + dir.orthogonal() * s * off - origin
 			var bank := plan.embankment(off, ls[k])
 			out.append(Vector3(p.x, hs[k] + (0.0 if is_nan(bank) else bank), p.y))
+
+
+## Cable trays along the left verge of a road that carries them (TowerClues), one span a
+## road step, on the shoulder, stretched to reach the next point. Off the ice and heat.
+func _cable_spans(piece: Array, origin: Vector2, out: Array[Transform3D]) -> void:
+	var r: Dictionary = plan.roads[piece[0]]
+	if not r.get("cable", false):
+		return
+	var pts: PackedVector2Array = r.points
+	var hs: PackedFloat32Array = r.heights
+	var ls: PackedFloat32Array = r.lift
+	var off := plan.tuning.road_width_m / 2.0 + plan.tuning.road_shoulder_m * 0.6
+	for k in range(piece[1], piece[2]):
+		# Clear of the shelter pad at the start (the ramp road runs right to the gate).
+		if k < 4 or (r.b >= 0 and k > pts.size() - 6):
+			continue
+		if (r.ice_from >= 0 and k >= r.ice_from and k <= r.ice_to) or (r.heat_from >= 0 and k >= r.heat_from and k <= r.heat_to):
+			continue
+		var a := pts[k] + (pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]).normalized().orthogonal() * off
+		var b := pts[k + 1] + (pts[mini(k + 2, pts.size() - 1)] - pts[k]).normalized().orthogonal() * off
+		var ya := hs[k] + _bank_or_ground(off, ls[k])
+		var yb := hs[k + 1] + _bank_or_ground(off, ls[k + 1])
+		var from := Vector3(a.x - origin.x, ya, a.y - origin.y)
+		var to := Vector3(b.x - origin.x, yb, b.y - origin.y)
+		var along := to - from
+		if along.length() < 1.0:
+			continue
+		var z := along / 20.0
+		var x := Vector3.UP.cross(along).normalized()
+		out.append(Transform3D(Basis(x, Vector3.UP, z), from))
+
+
+func _bank_or_ground(off: float, lift: float) -> float:
+	var bank := plan.embankment(off, lift)
+	return 0.0 if is_nan(bank) else bank
 
 
 func _apply_chunk(built: Dictionary) -> void:
@@ -497,7 +538,7 @@ func _apply_chunk(built: Dictionary) -> void:
 		ra[Mesh.ARRAY_INDEX] = rb.indices
 		var rm := ArrayMesh.new()
 		rm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ra)
-		rm.surface_set_material(0, _ice_mat if rb.icy else (_hot_mat if rb.hot else _road_mat))
+		rm.surface_set_material(0, _ice_mat if rb.icy else (_hot_mat if rb.hot else (_worn_mat if rb.worn else _road_mat)))
 		if not (rb.bank_indices as PackedInt32Array).is_empty():
 			var ba := []
 			ba.resize(Mesh.ARRAY_MAX)
@@ -550,6 +591,22 @@ func _apply_chunk(built: Dictionary) -> void:
 			mmi.multimesh = mm
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.add_child(mmi)
+	var cables: Array[Transform3D] = built.cables
+	if not cables.is_empty():
+		var cm := MultiMesh.new()
+		cm.transform_format = MultiMesh.TRANSFORM_3D
+		cm.mesh = PropLibrary.mesh("ClueCableSpan")
+		cm.instance_count = cables.size()
+		for i in cables.size():
+			cm.set_instance_transform(i, cables[i])
+		var cmi := MultiMeshInstance3D.new()
+		cmi.name = "Cables"
+		cmi.multimesh = cm
+		cmi.extra_cull_margin = 40.0
+		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Thin: not worth drawing past where a 0.7 m tray is a pixel or two.
+		cmi.visibility_range_end = 1400.0
+		node.add_child(cmi)
 	_apply_yard(node, built.yard, built.near)
 	_chunk_root.add_child(node)
 	_chunks[key] = {lod = built.cell, node = node, pending = 0.0}
@@ -666,6 +723,9 @@ func _make_materials() -> void:
 		_ground_mats[rough] = m
 	_road_mat = ShaderMaterial.new()
 	_road_mat.shader = preload("res://art/environment/road_wet.gdshader")
+	_worn_mat = ShaderMaterial.new()
+	_worn_mat.shader = preload("res://art/environment/road_wet.gdshader")
+	_worn_mat.set_shader_parameter(&"ruts", 1.0)
 	_ice_mat = ShaderMaterial.new()
 	_ice_mat.shader = preload("res://art/environment/road_wet.gdshader")
 	_ice_mat.set_shader_parameter(&"tar_color", Color("cfe9f5"))
@@ -721,6 +781,14 @@ func _update_props(here: Vector2) -> void:
 		elif d > keep and _depots.has(i):
 			_drop(_depots[i])
 			_depots.erase(i)
+	for i in plan.convoys.size():
+		var cv: Dictionary = plan.convoys[i]
+		var d := here.distance_to(cv.pos)
+		if d < t.props_m and not _convoys.has(i):
+			_spawn_convoy(i)
+		elif d > keep and _convoys.has(i):
+			_drop(_convoys[i])
+			_convoys.erase(i)
 	for i in plan.halls.size():
 		var h: Dictionary = plan.halls[i]
 		var q := RegionPlan.hall_local(h, here)
@@ -767,6 +835,16 @@ func _spawn_shelter(i: int) -> void:
 		var dir: Vector2 = (toward - s.pos).normalized()
 		facing = Vector3(dir.x, 0.0, dir.y)
 	node.transform = Transform3D(Basis.looking_at(-facing, Vector3.UP), map_to_world(s.pos, s.height))
+	var marks: Array = s.get("manifest", [])
+	if not marks.is_empty():
+		var stack := ManifestStack.new()
+		stack.name = "Manifest"
+		for ti: int in marks:
+			stack.marks.append(plan.towers[ti].mark)
+		# Beside the door, out on the forecourt, stencils toward the road.
+		stack.position = Vector3(12.5, 0.0, 6.0)
+		stack.rotation.y = -0.25
+		node.add_child(stack)
 	_add_prop(node, s.pos, s.height)
 	_shelters[i] = node
 
@@ -789,6 +867,22 @@ func _spawn_depot(i: int) -> void:
 	node.transform = Transform3D(basis, map_to_world(dp.pos, dp.height))
 	_add_prop(node, dp.pos, dp.height)
 	_depots[i] = node
+
+
+func _spawn_convoy(i: int) -> void:
+	var cv: Dictionary = plan.convoys[i]
+	var node := ConvoyWreck.new()
+	node.name = "Convoy_%d" % i
+	node.record = cv
+	var dir: Vector2 = cv.dir
+	var z := Vector3(dir.x, 0.0, dir.y)
+	node.transform = Transform3D(Basis(Vector3.UP.cross(z).normalized(), Vector3.UP, z), map_to_world(cv.pos, cv.height))
+	_add_prop(node, cv.pos, cv.height)
+	_convoys[i] = node
+
+
+func convoy_count() -> int:
+	return _convoys.size()
 
 
 ## Halls bend with the planet in their shaders (they're too long to sink as one piece),
@@ -841,6 +935,9 @@ func _spawn_tower(i: int) -> void:
 	node.roof_height_m = plan.tuning.roof_height_m
 	node.turn = _tower_turn(i)
 	node.is_true = tw.is_true
+	node.mark = tw.get("mark", 0)
+	node.ramp_state = tw.get("ramp_state", "open" if tw.is_true else "sealed")
+	node.cabled = plan.roads.any(func(r): return r.b < 0 and r.get("tower", -1) == i and r.get("cable", false))
 	var ramp: Vector2 = tw.ramp - tw.pos
 	node.ramp_offset = Vector3(ramp.x, tw.ramp_height - tw.height, ramp.y)
 	node.position = map_to_world(tw.pos, tw.height)
@@ -915,3 +1012,8 @@ func _update_sky() -> void:
 	# Heavy roof beams join each tower top to its neighbours.
 	_sky.set_shader_parameter(&"link_distance", plan.tuning.s(plan.tuning.tower_spacing_m) * 1.45)
 	_sky.set_shader_parameter(&"far_towers", PackedVector4Array(others))
+	# Roof lamps: the clue line toward the true tower.
+	var true_w := map_to_world(plan.towers[plan.true_tower].pos)
+	_sky.set_shader_parameter(&"clue_lamps", true)
+	_sky.set_shader_parameter(&"clue_tower", Vector2(true_w.x, true_w.z))
+	_sky.set_shader_parameter(&"lamp_alive", plan.tuning.roof_lamp_alive)

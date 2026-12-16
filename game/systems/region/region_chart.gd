@@ -3,7 +3,8 @@ extends Control
 ## The shelter wall map for a generated region, north up: towers (always, they're on the
 ## horizon), and the roads, shelters and depots the player has charted. Ground within
 ## `chart_radius_m` of every shelter visited is charted; depots show once the rover has
-## been near them. Remote depots, out between the roads, are marked from the start (the
+## been near them. Each tower carries its mark, and shelters visited show the marks on
+## the crates outside them (TowerClues). Remote depots, out between the roads, are marked from the start (the
 ## reason to leave the road): a ringed fuel drop, with its litres once visited. The seed is printed in the corner so it can be shared. Mouse wheel
 ## zooms around the rover.
 
@@ -159,6 +160,12 @@ func _draw() -> void:
 			draw_rect(r, SHELTER_COLOR, false, 1.5)
 		if zoom >= 2.0 or i in visited:
 			draw_string(font, p + Vector2(8, 4), s.label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, SHELTER_COLOR)
+		# The marks seen on the crates outside a shelter the player has been to.
+		if (i in visited or i == plan.start_shelter) and not (s.get("manifest", []) as Array).is_empty():
+			var mx := p + Vector2(10, -12)
+			for ti: int in s.manifest:
+				TowerMarks.draw(self, plan.towers[ti].get("mark", 0), mx, 12.0, Color(1, 1, 1, 0.8))
+				mx.x += 14.0
 	# Towers: always known, from the horizon.
 	for t in plan.towers:
 		var p := to_chart(t.pos)
@@ -168,7 +175,9 @@ func _draw() -> void:
 			col = DEPOT_COLOR
 		draw_arc(p, dome, 0.0, TAU, 32, col, 2.0)
 		draw_circle(p, maxf(plan.tuning.tower_radius_m * _scale, 2.5), col)
-		draw_string(font, p + Vector2(dome + 4, 5), t.name + ("  (true)" if reveal_true_tower and t.is_true else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, col)
+		# Its mark, as stencilled on its gate and on the manifest crates.
+		TowerMarks.draw(self, t.get("mark", 0), p + Vector2(dome + 14, 0), 20.0, col)
+		draw_string(font, p + Vector2(dome + 28, 5), t.name + ("  (true)" if reveal_true_tower and t.is_true else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, col)
 	# The rover.
 	var rp := to_chart(here)
 	var f := world.rover.global_basis.z

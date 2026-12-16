@@ -53,6 +53,13 @@ uniform float lamp_energy = 10.0;
 uniform float lamp_glow_size = 300.0;
 uniform float lamp_glow_strength = 0.55;
 
+// Tower clue (TowerClues): most lamps have failed, but a lit line runs along the beam
+// from every tower's hub toward the true tower, whose own frame and links stay lit.
+uniform bool clue_lamps = false;
+uniform vec2 clue_tower = vec2(0.0);
+// Share of the other lamps still burning.
+uniform float lamp_alive : hint_range(0.0, 1.0) = 1.0;
+
 group_uniforms tower;
 // World position of the tower's base; matches the 3D model.
 uniform vec3 tower_position = vec3(-1500.0, 0.0, 4300.0);
@@ -223,6 +230,17 @@ void sky() {
 			across_beam = min(across_beam, abs(d2 - d1) * 0.5 / (rib_width * 0.5));
 		}
 		float lamp_d = r > ring_spacing * 0.5 ? length(vec2(da, dr)) : 1e20;
+		// Whether the nearest lamp still burns.
+		float alive = 1.0;
+		if (clue_lamps) {
+			float spoke = round(a / spoke_gap);
+			float ring = round(r / ring_spacing);
+			vec2 to_clue = clue_tower - c;
+			float clue_spoke = round((atan(to_clue.y, to_clue.x) - turn) / spoke_gap);
+			bool home_is_clue = length(to_clue) < 1.0;
+			bool on_line = abs(mod(spoke - clue_spoke + spoke_count * 0.5, spoke_count) - spoke_count * 0.5) < 0.5;
+			alive = (home_is_clue || on_line) ? 1.0 : step(sb_hash(vec2(spoke, ring) + vec2(turn * 37.0, length(to_clue) * 0.0013)), lamp_alive);
+		}
 		for (int i = 0; i < count; i++) {
 			for (int j = i + 1; j < count; j++) {
 				if (distance(towers[i], towers[j]) < link_distance) {
@@ -230,13 +248,24 @@ void sky() {
 					ribs = max(ribs, beam(s.x, link_width * 0.5, px) * smoothstep(hub_radius * 0.6, hub_radius, min(distance(p, towers[i]), distance(p, towers[j]))));
 					across_beam = min(across_beam, s.x / (link_width * 0.5));
 					// Lamps along the links too.
-					lamp_d = min(lamp_d, length(vec2(s.x, periodic(s.y, ring_spacing))));
+					float link_d = length(vec2(s.x, periodic(s.y, ring_spacing)));
+					if (link_d < lamp_d) {
+						lamp_d = link_d;
+						if (clue_lamps) {
+							bool powered = distance(towers[i], clue_tower) < 1.0 || distance(towers[j], clue_tower) < 1.0;
+							// Hashed by things that don't move with the floating origin or
+							// change as another tower becomes the main one.
+							float len = distance(towers[i], towers[j]);
+							vec2 id = vec2(len * 0.0017, round(min(s.y, len - s.y) / ring_spacing));
+							alive = powered ? 1.0 : step(sb_hash(id), lamp_alive);
+						}
+					}
 				}
 			}
 		}
 		// Lamps where beams cross rings.
 		float lit = smoothstep(hub_radius * 1.2, hub_radius * 1.6, r);
-		float near_lamp = exp(-lamp_d / (lamp_glow_size * 1.6));
+		float near_lamp = exp(-lamp_d / (lamp_glow_size * 1.6)) * mix(0.15, 1.0, alive);
 		// The beam's underside, lit by the lamps along it, its shadowed sides at the
 		// edges, and a dark seam down the middle where two flanges meet.
 		vec3 underside = mix(rib_color, rib_lit_color, 0.35 + 0.65 * near_lamp * lit);
@@ -253,7 +282,8 @@ void sky() {
 		float glow = exp(-lamp_d / lamp_glow_size) * lamp_glow_strength * clamp(lamp_glow_size / max(px, 1e-3), 0.0, 1.0);
 		// Pools of light the lamps throw up onto the panels round them.
 		float pool = exp(-lamp_d / (lamp_glow_size * 2.5)) * 0.35 * (1.0 - ribs);
-		col += lamp_color * (core * lamp_energy + glow + pool * roof_color) * lit;
+		// A dead lamp keeps a faint ember in its core.
+		col += lamp_color * (core * lamp_energy + glow + pool * roof_color) * lit * mix(0.015, 1.0, alive);
 
 		// The air between us and the roof: far roof fades into the haze.
 		float along = (roof_height - POSITION.y) / max(up, 1e-4);

@@ -125,6 +125,24 @@ extends Resource
 ## Litres a depot pump moves per second.
 @export_range(0.5, 50.0, 0.5, "suffix:L/s") var pump_rate_lps := 4.0
 
+@export_group("Tower clues")
+## Share of ordinary shelters (beyond the start, one near it and every false tower's
+## base) with a manifest crate stack outside naming the true tower and one other.
+@export_range(0.0, 1.0, 0.01) var manifest_share := 0.25
+## Share of links with an abandoned convoy on the verge, pointed toward the true tower.
+@export_range(0.0, 1.0, 0.01) var convoy_share := 0.14
+@export_range(1, 10) var convoy_min := 3
+@export_range(1, 10) var convoy_max := 5
+## Spacing of the trucks in a convoy, and how far past the embankment's foot they stand.
+@export_range(10.0, 200.0, 1.0, "suffix:m") var convoy_gap_m := 20.0
+@export_range(0.0, 40.0, 0.5, "suffix:m") var convoy_verge_m := 3.0
+## Worn roads within this distance (at scale) of the true tower carry cable trays.
+@export_range(0.0, 60000.0, 100.0, "suffix:m") var cable_reach_m := 16000.0
+## Chance a false tower's ramp is buried under fallen roof rather than just sealed.
+@export_range(0.0, 1.0, 0.01) var collapsed_ramp_chance := 0.5
+## Share of roof lamps still burning away from the lit line toward the true tower.
+@export_range(0.0, 1.0, 0.01) var roof_lamp_alive := 0.4
+
 @export_group("Terrain")
 ## Rolling hills: amplitude in each zone (open, broken, approach, base).
 @export_range(0.0, 200.0, 0.5, "suffix:m") var hill_open_m := 7.0

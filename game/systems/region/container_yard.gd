@@ -121,7 +121,8 @@ static func container_size(t: RegionTuning) -> Vector3:
 
 # Blocked ground ----------------------------------------------------------------------
 
-## Two grids over the chunk: `hard` (pads, halls, towers: nothing at all, not even rails)
+## Two grids over the chunk: `hard` (pads, halls, towers, convoy trucks: nothing at all,
+## not even rails)
 ## and `road` (near a road: no stacks, but rails and robots may cross).
 static func _block(yard: Dictionary) -> void:
 	var plan: RegionPlan = yard.plan
@@ -147,6 +148,13 @@ static func _block(yard: Dictionary) -> void:
 		var pad: Dictionary = plan.pads[pi]
 		var p: Vector2 = pad.pos - origin
 		_mark_capsule(hard, cells, p, p, pad.radius + t.yard_clearance_m + 10.0 + slack)
+	# Abandoned convoy trucks (TowerClues): no rails or stacks through them.
+	var area := Rect2(origin, Vector2(yard.size, yard.size)).grow(20.0)
+	for cv in plan.convoys:
+		if area.has_point(cv.pos):
+			var p: Vector2 = cv.pos - origin
+			var d: Vector2 = cv.dir
+			_mark_capsule(hard, cells, p - d * 6.5, p + d * 6.5, 4.0 + slack)
 	# Towers.
 	var keep := TowerModel.dome_radius(t.tower_radius_m) + 150.0
 	for tw in plan.towers:
