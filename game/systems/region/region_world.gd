@@ -24,6 +24,16 @@ const NEAR_M := 1500.0
 const FAR_CELL := 16.0
 ## How often streaming is reconsidered.
 const STREAM_INTERVAL := 0.25
+## Yard fittings by distance: tanks swap to their light model past TANK_DETAIL_M, and
+## small shed fittings (docks, vents, downpipes) are left out past FITTINGS_M. Decided a
+## YARD_TILE square of a chunk at a time.
+const TANK_DETAIL_M := 520.0
+## Containers: the detailed model within ContainerDetail's radius, the light one out to
+## here, plain boxes beyond.
+const CONTAINER_LIGHT_M := 700.0
+const FITTINGS_M := 900.0
+const YARD_TILE := 256.0
+const SMALL_PARTS := ["dock", "vent", "downpipe"]
 
 ## The planet radius the curvature globals are set to right now (0 = flat). Shader
 ## globals can't be read back at runtime, so this mirrors them.
@@ -56,6 +66,7 @@ var _cap_mesh: BoxMesh
 var _sky: ShaderMaterial
 var _chunk_root: Node3D
 var _prop_root: Node3D
+var _container_detail: ContainerDetail
 var _flow: GameFlow
 
 
@@ -73,6 +84,9 @@ func setup(p: RegionPlan, start_map: Vector2, r: Rover, sky: ShaderMaterial, flo
 	_prop_root = Node3D.new()
 	_prop_root.name = "Props"
 	add_child(_prop_root)
+	_container_detail = ContainerDetail.new()
+	_container_detail.chunk_half = plan.tuning.chunk_size_m * 0.5
+	add_child(_container_detail)
 	_make_materials()
 	YardRobot.clock = 0.0
 	curve_radius = plan.tuning.planet_radius_m
@@ -178,6 +192,7 @@ func _shift(by: Vector3) -> void:
 	for n in rover.find_children("*", "Node3D", true, false):
 		if (n as Node3D).top_level:
 			(n as Node3D).global_position -= by
+	_container_detail.invalidate()
 	_set_origin_uniform()
 	_update_sky()
 	origin_shifted.emit(by)
@@ -214,6 +229,7 @@ func _update_chunks(here: Vector2) -> void:
 		if not want.has(key) and _chunks[key].get("pending", 0.0) == 0.0:
 			var gone: Dictionary = _chunks[key]
 			if gone.node:
+				_container_detail.remove_chunk(gone.node)
 				gone.node.queue_free()
 			_chunks.erase(key)
 
@@ -422,6 +438,7 @@ func _apply_chunk(built: Dictionary) -> void:
 	var key: Vector2i = built.key
 	var old: Dictionary = _chunks.get(key, {})
 	if old.get("node") != null:
+		_container_detail.remove_chunk(old.node)
 		old.node.queue_free()
 	var t := plan.tuning
 	var node := Node3D.new()
@@ -537,28 +554,40 @@ func _apply_chunk(built: Dictionary) -> void:
 	_chunks[key] = {lod = built.cell, node = node, pending = 0.0}
 
 
-## A chunk's yard: stacks, sheds and tanks as MultiMeshes, rails and crossing panels,
-## solid bodies near the rover (rails included), the gantry robots, and crossing signals.
+## A chunk's yard: stacks, sheds and tanks as MultiMeshes, rails, solid bodies near the
+## rover (rails included), the gantry robots and crossing signals. Near the rover the containers' detailed model comes from
+## the ContainerDetail pool; tanks and shed fittings switch to lighter models (or none)
+## by distance, a tile of the chunk at a time.
 func _apply_yard(node: Node3D, yard: Dictionary, near: bool) -> void:
-	for part in [["boxes", PropMaterials.unit_box("container"), true], ["tanks", PropMaterials.unit_cylinder("tank"), true],
-			["rails", PropMaterials.unit_box("rail"), false], ["beds", PropMaterials.unit_box("rail_bed"), false],
-			["panels", RailSignal.unit_box("panel"), false]]:
+	var boxes: PackedFloat32Array = yard.boxes
+	if not boxes.is_empty():
+		if near:
+			_yard_tiles(node, "Boxes", ContainerYard.part_mesh("container_far"), boxes, 0.0, CONTAINER_LIGHT_M)
+			_yard_tiles(node, "BoxesFar", ContainerYard.part_mesh("container_box"), boxes, CONTAINER_LIGHT_M, 0.0)
+			_container_detail.add_chunk(node, boxes)
+		else:
+			_yard_mmi(node, "BoxesFar", ContainerYard.part_mesh("container_box"), boxes, false)
+	var tanks: PackedFloat32Array = yard.tanks
+	if not tanks.is_empty():
+		if near:
+			_yard_tiles(node, "Tanks", ContainerYard.part_mesh("tank"), tanks, 0.0, TANK_DETAIL_M)
+			_yard_tiles(node, "TanksFar", ContainerYard.part_mesh("tank_far"), tanks, TANK_DETAIL_M, 0.0)
+		else:
+			_yard_mmi(node, "TanksFar", ContainerYard.part_mesh("tank_far"), tanks, false)
+	for part: String in yard.parts:
+		var buf: PackedFloat32Array = yard.parts[part]
+		if part in SMALL_PARTS:
+			if near:
+				_yard_tiles(node, part.capitalize(), ContainerYard.part_mesh(part), buf, 0.0, FITTINGS_M)
+		else:
+			_yard_mmi(node, part.capitalize(), ContainerYard.part_mesh(part), buf, near)
+	var panels: PackedFloat32Array = yard.panels
+	if not panels.is_empty():
+		_yard_mmi(node, "Panels", PropLibrary.box("w_concrete", {seam_across = 2.0, streak_amount = 0.0}), panels, false)
+	for part in [["rails", "CraneRail"], ["beds", "RailBed"]]:
 		var buf: PackedFloat32Array = yard[part[0]]
-		if buf.is_empty():
-			continue
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = part[1]
-		mm.instance_count = buf.size() / 16
-		mm.buffer = buf
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = (part[0] as String).capitalize()
-		mmi.multimesh = mm
-		mmi.extra_cull_margin = 40.0
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part[2] and near \
-			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.add_child(mmi)
+		if not buf.is_empty():
+			_yard_mmi(node, (part[0] as String).capitalize(), PropLibrary.mesh(part[1]), buf, false)
 	if near and not (yard.colliders as Array).is_empty():
 		var body := StaticBody3D.new()
 		body.name = "Yard"
@@ -590,6 +619,42 @@ func _apply_yard(node: Node3D, yard: Dictionary, near: bool) -> void:
 			if sig.robot >= 0:
 				signal_node.robot = robots[sig.robot]
 			node.add_child(signal_node)
+
+
+func _yard_mmi(node: Node3D, n: String, mesh: Mesh, buf: PackedFloat32Array, shadows: bool) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = buf.size() / 16
+	mm.buffer = buf
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = n
+	mmi.multimesh = mm
+	mmi.extra_cull_margin = 40.0
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(mmi)
+	return mmi
+
+
+## Split a buffer into square tiles of the chunk, each its own MultiMesh shown only
+## between `from_m` and `to_m` (0 = no limit) from the camera, so a light and a detailed
+## model can swap a tile at a time.
+func _yard_tiles(node: Node3D, n: String, mesh: Mesh, buf: PackedFloat32Array, from_m: float, to_m: float) -> void:
+	var tiles := {}
+	for i in range(0, buf.size(), 16):
+		var key := Vector2i(floori(buf[i + 3] / YARD_TILE), floori(buf[i + 11] / YARD_TILE))
+		if not tiles.has(key):
+			tiles[key] = PackedFloat32Array()
+		(tiles[key] as PackedFloat32Array).append_array(buf.slice(i, i + 16))
+	for key: Vector2i in tiles:
+		var mmi := _yard_mmi(node, "%s_%d_%d" % [n, key.x, key.y], mesh, tiles[key], from_m == 0.0)
+		mmi.visibility_range_begin = from_m
+		mmi.visibility_range_end = to_m
+		mmi.visibility_range_begin_margin = 30.0 if from_m > 0.0 else 0.0
+		mmi.visibility_range_end_margin = 30.0 if to_m > 0.0 else 0.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 
 
 func _make_materials() -> void:
@@ -752,6 +817,7 @@ func _spawn_tower(i: int) -> void:
 	node.tower_name = tw.name
 	node.radius_m = plan.tuning.tower_radius_m
 	node.model_height_m = plan.tuning.tower_model_height_m
+	node.roof_height_m = plan.tuning.roof_height_m
 	node.is_true = tw.is_true
 	var ramp: Vector2 = tw.ramp - tw.pos
 	node.ramp_offset = Vector3(ramp.x, tw.ramp_height - tw.height, ramp.y)

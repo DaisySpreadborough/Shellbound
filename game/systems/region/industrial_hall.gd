@@ -148,10 +148,13 @@ func _door_dressing(along_u: bool, fixed: float, mid: float, width: float, door_
 	for s: float in [-1.0, 1.0]:
 		var p := mid + s * (width * 0.5 + 1.0)
 		var c := lv(p, door_h * 0.5, fixed + out * 1.5) if along_u else lv(fixed + out * 1.5, door_h * 0.5, p)
-		_add(frame_look, Transform3D(Basis.from_scale(Vector3(2.0, door_h + 2.0, 2.0)), c))
+		_add("door_frame", Transform3D(Basis.from_scale(Vector3(2.4, door_h + 2.0, 2.4)), c))
+		# A band of glow (frost-blue or furnace-orange) up the inside of each jamb.
+		_add(frame_look if not _freezer else "freezer_light", Transform3D(Basis.from_scale(Vector3(0.6, door_h - 2.0, 0.6)),
+			c + (lv(0.0, 0.0, -out * 1.3) if along_u else lv(-out * 1.3, 0.0, 0.0))))
 	var top := lv(mid, door_h + 1.0, fixed + out * 1.5) if along_u else lv(fixed + out * 1.5, door_h + 1.0, mid)
 	var top_size := Vector3(width + 4.0, 2.0, 2.0) if along_u else Vector3(2.0, 2.0, width + 4.0)
-	_add(frame_look, Transform3D(Basis.from_scale(top_size), top))
+	_add("door_frame", Transform3D(Basis.from_scale(top_size + Vector3(0.4, 0.4, 0.4)), top))
 	var sign := Label3D.new()
 	sign.text = ("COLD STORE %d" if _freezer else "OVEN %d") % (index + 1)
 	sign.font_size = 200
@@ -198,11 +201,15 @@ func _door_dressing(along_u: bool, fixed: float, mid: float, width: float, door_
 func _build_roof() -> void:
 	var size := Vector3(_half.x * 2.0 + 8.0, 4.0, _half.y * 2.0 + 8.0)
 	_add("hall_roof", Transform3D(Basis.from_scale(size), lv(0.0, _height + 2.0, 0.0)))
-	# Trusses across the hall under the roof.
+	# Lattice trusses across the hall under the roof, in 10 m bays.
+	var across := Basis(Vector3(0, 0, -1), Vector3.UP, Vector3(1, 0, 0))
 	var u := -_half.x + TRUSS_EVERY
 	while u < _half.x - 1.0:
-		_add("freezer_rib" if _freezer else "oven_rib",
-			Transform3D(Basis.from_scale(Vector3(3.0, 8.0, _half.y * 2.0)), lv(u, _height - 4.0, 0.0)))
+		var bays := ceili(_half.y * 2.0 / 10.0)
+		var bay := _half.y * 2.0 / bays
+		for k in bays:
+			var v := -_half.y + (k + 0.5) * bay
+			_add("truss", Transform3D(across * Basis.from_scale(Vector3(bay / 10.0, 1.0, 1.0)), lv(u, _height - 4.0, v)))
 		u += TRUSS_EVERY
 
 
@@ -262,7 +269,7 @@ func _rack(body: StaticBody3D, u: float, v: float, size: Vector2) -> void:
 			_add("oven_rack", Transform3D(Basis.from_scale(Vector3(3.0, top, 3.0)), c))
 			_box_shape(body, Vector3(3.0, top, 3.0), c)
 	for y: float in [top * 0.3, top * 0.62, top]:
-		_add("oven_rack", Transform3D(Basis.from_scale(Vector3(size.x + 4.0, 1.5, size.y + 4.0)), lv(u, y, v)))
+		_add("oven_tray", Transform3D(Basis.from_scale(Vector3(size.x + 4.0, 1.5, size.y + 4.0)), lv(u, y, v)))
 		# Something baking on each tray.
 		_add("oven_floor", Transform3D(Basis.from_scale(Vector3(size.x * 0.7, 5.0, size.y * 0.6)), lv(u, y + 3.2, v)))
 
@@ -340,11 +347,44 @@ func _add(look: String, xf: Transform3D) -> void:
 	_multi[look].append(xf)
 
 
+## The mesh each look is drawn with: PropLibrary's models and textured materials for
+## the structure, glowing grey-box parts for lights and heating elements.
+static func mesh_for(look: String) -> Mesh:
+	match look:
+		"freezer_wall":
+			# Insulated sandwich panels: white, seamed, with cold blue-grey streaks.
+			return PropLibrary.box("w_cladding", {tint = Color(0.86, 0.89, 0.92), tex_size = 9.0,
+				seam_across = 6.0, seam_up = 12.0, normal_strength = 0.5, streak_color = Color(0.5, 0.55, 0.6),
+				streak_amount = 0.35, streak_length = 30.0, dirt_height = 4.0, dirt_color = Color(0.55, 0.6, 0.66)})
+		"oven_wall":
+			# Riveted steel plate, scorched dark.
+			return PropLibrary.box("w_concrete", {base = "plates", tint = Color(0.45, 0.38, 0.36), tex_size = 7.0,
+				metallic = 0.6, seam_across = 0.0, seam_up = 14.0, streak_color = Color(0.08, 0.06, 0.05),
+				streak_amount = 0.7, streak_length = 40.0, grime_amount = 0.5, dirt_height = 6.0})
+		"freezer_rib", "oven_rib", "oven_rack":
+			return PropLibrary.mesh("HallRib", {tint = Color(0.55, 0.6, 0.66) if look == "freezer_rib" else Color(0.14, 0.12, 0.12)})
+		"door_frame":
+			return PropLibrary.box("w_steel", {streak_amount = 0.3})
+		"truss":
+			return PropLibrary.mesh("HallTruss")
+		"oven_element":
+			# Heating elements: dark steel glowing in bands along their length.
+			return PropLibrary.box("w_steel", {tint = Color(0.3, 0.12, 0.06), emission = Color(1.0, 0.38, 0.1),
+				emission_energy = 6.0, emission_bands = 2.5, streak_amount = 0.0})
+		"hall_roof":
+			return PropLibrary.box("w_cladding", {tint = Color(0.32, 0.31, 0.34), tex_size = 8.0})
+		"freezer_stock":
+			return PropLibrary.mesh("FrozenStock")
+		"oven_tray":
+			return PropLibrary.mesh("OvenTray", {tint = Color(0.3, 0.26, 0.24)})
+	return PropMaterials.unit_box(look)
+
+
 func _flush(look: String) -> void:
 	var xfs: Array = _multi[look]
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = PropMaterials.unit_box(look)
+	mm.mesh = mesh_for(look)
 	mm.instance_count = xfs.size()
 	for k in xfs.size():
 		mm.set_instance_transform(k, xfs[k])

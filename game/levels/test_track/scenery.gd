@@ -108,7 +108,7 @@ func _build_hills() -> void:
 ## The base of the tower (TowerModel). The trunk carries on in the sky shader up to the
 ## roof, so the model is only the part close enough to need real geometry.
 func _build_tower() -> void:
-	var tower := TowerModel.build(tower_radius_m, tower_model_height_m)
+	var tower := TowerModel.build(tower_radius_m, tower_model_height_m, 3, 6000.0, get_viewport().find_world_3d().environment)
 	tower.position = tower_position
 	add_child(tower)
 
