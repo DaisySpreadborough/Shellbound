@@ -125,6 +125,26 @@ extends Resource
 ## Litres a depot pump moves per second.
 @export_range(0.5, 50.0, 0.5, "suffix:L/s") var pump_rate_lps := 4.0
 
+@export_group("Salvage")
+## Salvage caches beside the roads: about one every `cache_road_spacing_m` of road (at
+## scale), `cache_offset_min_m`..`cache_offset_max_m` off it.
+@export_range(200.0, 30000.0, 50.0, "suffix:m") var cache_road_spacing_m := 4000.0
+@export_range(10.0, 1000.0, 5.0, "suffix:m") var cache_offset_min_m := 35.0
+@export_range(10.0, 1000.0, 5.0, "suffix:m") var cache_offset_max_m := 160.0
+## Caches out in the open, about one per `cache_remote_spacing_m` square (at scale).
+@export_range(500.0, 30000.0, 100.0, "suffix:m") var cache_remote_spacing_m := 5000.0
+## Salvage in one scrap crate.
+@export_range(1, 20) var scrap_min := 1
+@export_range(1, 20) var scrap_max := 2
+## Chance a cache also holds a flare (every tower's base cache has one).
+@export_range(0.0, 1.0, 0.01) var cache_flare_chance := 0.15
+## Chance a cache also holds a fuel crate, and how much.
+@export_range(0.0, 1.0, 0.01) var cache_fuel_chance := 0.3
+@export_range(0.0, 100.0, 1.0, "suffix:L") var cache_fuel_min_l := 8.0
+@export_range(0.0, 100.0, 1.0, "suffix:L") var cache_fuel_max_l := 20.0
+## Extra salvage stashed at every tower's base (towers are where the old crews camped).
+@export_range(0, 40) var tower_cache_scrap := 5
+
 @export_group("Terrain")
 ## Rolling hills: amplitude in each zone (open, broken, approach, base).
 @export_range(0.0, 200.0, 0.5, "suffix:m") var hill_open_m := 7.0

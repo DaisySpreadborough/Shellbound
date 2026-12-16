@@ -48,6 +48,10 @@ var chunk_halls := {}
 ##  required: bool, remote: bool}. Remote depots stand out in the open between the roads
 ##  and are on the shelter map from the start.
 var depots: Array[Dictionary] = []
+## Salvage caches: {pos: Vector2, height, remote: bool, tower: int (-1 unless it's a
+##  tower's base cache), crates: Array of {kind: SalvageCrate.Kind, amount}}. Crates are
+##  emptied in place (amount 0), so they stay emptied when they stream back in.
+var caches: Array[Dictionary] = []
 
 ## Chunk key -> Array of [road, first point, last point] pieces that lie in the chunk (all
 ## but their last point, which starts the next piece).
@@ -425,14 +429,34 @@ func depot_litres_left() -> float:
 
 
 ## One line for logs and the seed panel.
+## Salvage still lying in the region's caches.
+func salvage_left() -> int:
+	var n := 0
+	for c in caches:
+		for crate: Dictionary in c.crates:
+			if crate.kind == SalvageCrate.Kind.SALVAGE:
+				n += int(crate.amount)
+	return n
+
+
+## Flares still lying in the region's caches.
+func flares_left() -> int:
+	var n := 0
+	for c in caches:
+		for crate: Dictionary in c.crates:
+			if crate.kind == SalvageCrate.Kind.FLARE and crate.amount > 0.0:
+				n += 1
+	return n
+
+
 func summary() -> String:
 	var length := 0.0
 	for r in roads:
 		length += r.length
 	var freezers := halls.filter(func(h): return h.kind == HallKind.FREEZER).size()
 	var remote := depots.filter(func(d): return d.remote).size()
-	return "Seed %s: %d towers, %d shelters, %d roads (%.0f km), %d freezers, %d ovens, %d depots (%d remote, %.0f L), region %.0f x %.0f km%s" % [
+	return "Seed %s: %d towers, %d shelters, %d roads (%.0f km), %d freezers, %d ovens, %d depots (%d remote, %.0f L), %d salvage caches (%d salvage, %d flares), region %.0f x %.0f km%s" % [
 		seed_text, towers.size(), shelters.size(), roads.size(), length / 1000.0, freezers,
 		halls.size() - freezers, depots.size(), remote,
-		depot_litres_left(), bounds.size.x / 1000.0, bounds.size.y / 1000.0,
+		depot_litres_left(), caches.size(), salvage_left(), flares_left(), bounds.size.x / 1000.0, bounds.size.y / 1000.0,
 		"" if attempts == 0 else ", %d reseeds" % attempts]

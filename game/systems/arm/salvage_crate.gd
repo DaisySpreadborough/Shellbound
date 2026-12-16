@@ -1,17 +1,22 @@
 class_name SalvageCrate
 extends StaticBody3D
-## A crate the robot arm can empty: fuel, food, repair kits or a spare part. Lit while it
-## still holds something. RobotArm finds crates in the "salvage" group.
+## A crate the robot arm can empty: fuel, food, repair kits, a spare part, scrap salvage
+## (the run's currency for upgrades) or a flare. Lit while it still holds something.
+## RobotArm finds crates in the "salvage" group. Salvage and flares go to the rover's
+## RunKit, so those crates only turn up on levels with the run loop.
 
 signal emptied
 
-enum Kind { FUEL, RATIONS, REPAIR_KITS, PART }
-const COLORS := [Color("f4a259"), Color("9be08a"), Color("7fd8f0"), Color("b98cff")]
+enum Kind { FUEL, RATIONS, REPAIR_KITS, PART, SALVAGE, FLARE }
+const COLORS := [Color("f4a259"), Color("9be08a"), Color("7fd8f0"), Color("b98cff"), Color("e8e2d0"), Color("ff4a3d")]
 
 @export var kind := Kind.FUEL
 ## Litres for fuel, a count for rations and kits. Ignored for a part.
 @export var amount := 1.0
 @export var part: PartDef
+## A plan's record of this crate ({kind, amount}); what's left is written back into it, so
+## a crate that streams out and back in stays emptied.
+var record: Dictionary = {}
 
 var _light: OmniLight3D
 var _lamp: MeshInstance3D
@@ -32,6 +37,8 @@ func describe() -> String:
 		Kind.FUEL: return "fuel %.0f L" % amount
 		Kind.RATIONS: return "%d ration%s" % [int(amount), "" if int(amount) == 1 else "s"]
 		Kind.REPAIR_KITS: return "%d repair kit%s" % [int(amount), "" if int(amount) == 1 else "s"]
+		Kind.SALVAGE: return "%d salvage" % int(amount)
+		Kind.FLARE: return "a flare"
 	return part.display_name if part else "nothing"
 
 
@@ -62,17 +69,36 @@ func take_into(rover: Rover) -> String:
 			(rover.get_node("Cargo") as Cargo).add_part(part)
 			text = "Loaded a spare part: %s. Fit it at a shelter." % part.display_name
 			part = null
+		Kind.SALVAGE:
+			var kit := RunKit.of(rover)
+			if kit == null:
+				return "Nowhere to stow it."
+			kit.add_salvage(int(amount))
+			text = "Loaded %s (%d in the hold). Trade it for a bigger tank at a shelter." % [describe(), kit.salvage]
+			amount = 0.0
+		Kind.FLARE:
+			var kit := RunKit.of(rover)
+			if kit == null or not kit.add_flare():
+				return "The flare rack is full. Leave this one for later."
+			text = "Racked a flare. The cabin switch can call the roof crane again."
+			amount = 0.0
+	if not record.is_empty():
+		record.amount = amount
 	if is_empty():
-		_light.visible = false
-		var dark := StandardMaterial3D.new()
-		dark.albedo_color = Color("2b2330")
-		_lamp.material_override = dark
+		_go_dark()
 		emptied.emit()
 	return text
 
 
+func _go_dark() -> void:
+	_light.visible = false
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color("2b2330")
+	_lamp.material_override = dark
+
+
 func _build() -> void:
-	var size := Vector3(2.4, 1.4, 3.6) if kind != Kind.PART else Vector3(2.0, 1.2, 2.0)
+	var size := Vector3(2.0, 1.2, 2.0) if kind in [Kind.PART, Kind.FLARE] else Vector3(2.4, 1.4, 3.6)
 	var shape := BoxShape3D.new()
 	shape.size = size
 	var col := CollisionShape3D.new()
@@ -110,3 +136,5 @@ func _build() -> void:
 	_light.omni_range = 9.0
 	_light.position.y = size.y + 1.0
 	add_child(_light)
+	if is_empty():
+		_go_dark()

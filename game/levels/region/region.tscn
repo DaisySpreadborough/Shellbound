@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://levels/region/region.gd" id="1_region"]
 [ext_resource type="PackedScene" path="res://systems/vehicle/rover.tscn" id="3_rover"]
@@ -11,6 +11,8 @@
 [ext_resource type="Script" path="res://systems/region/region_world.gd" id="10_world"]
 [ext_resource type="Script" path="res://systems/shelters/shelter_screen.gd" id="11_screen"]
 [ext_resource type="Script" path="res://systems/region/seed_panel.gd" id="12_seed"]
+[ext_resource type="Script" path="res://systems/run/run_loop.gd" id="13_run"]
+[ext_resource type="Resource" path="res://data/run.tres" id="14_run_tuning"]
 
 [sub_resource type="ShaderMaterial" id="Sky_mat"]
 shader = ExtResource("9_sky")
@@ -106,7 +108,12 @@ rover = NodePath("../Rover")
 hud = NodePath("../Hud")
 shelter_screen = NodePath("../ShelterScreen")
 recovery_uses_arm = true
+empty_tank_ends_run = false
 other_level = "res://levels/route/route.tscn"
+
+[node name="RunLoop" type="Node" parent="."]
+script = ExtResource("13_run")
+tuning = ExtResource("14_run_tuning")
 
 [node name="SeedPanel" type="CanvasLayer" parent="."]
 script = ExtResource("12_seed")

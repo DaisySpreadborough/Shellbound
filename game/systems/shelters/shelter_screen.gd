@@ -41,6 +41,10 @@ var _food: Label
 var _eat: Button
 var _slots := {}  # PartDef.Slot -> {button, info}
 var _fuel_label: Label
+## The run's kit (generated regions only): salvage, flares, tank size.
+var _kit_card: Control
+var _kit_label: Label
+var _tank: Button
 var _air: Label
 var _log: Label
 var _leave: Button
@@ -127,6 +131,20 @@ func eat() -> bool:
 		_say("Nothing to eat.")
 		return false
 	_say("You eat a ration. Fed for the next leg.")
+	_refresh()
+	return true
+
+
+## Fit the next tank size up for salvage; the shelter pump fills the new space.
+## Returns false if there is no bigger tank or not enough salvage.
+func upgrade_tank() -> bool:
+	var kit := RunKit.of(rover)
+	if kit == null or not kit.upgrade_tank():
+		return false
+	var added := 0.0
+	if shelter and shelter.free_fuel:
+		added = _fuel.refuel(_fuel.tuning.capacity_l)
+	_say("The workshop fits a %d L tank%s." % [roundi(kit.tank_l()), "" if added <= 0.05 else " and the pump fills it (%.1f L)" % added])
 	_refresh()
 	return true
 
@@ -268,12 +286,28 @@ func _refresh() -> void:
 		(row.button as Button).text = "%s:  %s%s" % [PartDef.slot_name(slot), part.display_name if part else "(empty)", "   [swap]" if n > 1 else ""]
 		(row.button as Button).disabled = n < 2
 		(row.info as Label).text = part.description if part else ""
+	_refresh_kit()
 	_fuel_label.text = "Fuel %.1f / %d L   ·   range ~%.1f km   ·   cargo %d kg" % [
 		_fuel.litres, roundi(_fuel.tuning.capacity_l), _fuel.range_m() / 1000.0, roundi(rover.cargo_kg)]
 	_air.text = "AIR SEALED   ·   TANK %d%%" % roundi(100.0 * _fuel.litres / maxf(_fuel.tuning.capacity_l, 0.001))
 	_map.queue_redraw()
 	if _custom_map:
 		_custom_map.queue_redraw()
+
+
+func _refresh_kit() -> void:
+	var kit := RunKit.of(rover)
+	_kit_card.get_parent().visible = kit != null
+	if kit == null:
+		return
+	_kit_label.text = "Salvage %d   ·   Flares %d / %d   ·   Tank %d L" % [kit.salvage, kit.flares, kit.tuning.max_flares, roundi(kit.tank_l())]
+	var next := kit.next_tank()
+	if next.is_empty():
+		_tank.text = "Biggest tank fitted"
+		_tank.disabled = true
+	else:
+		_tank.text = "Fit a %d L tank   ·   %d salvage" % [roundi(next.litres), next.cost]
+		_tank.disabled = not kit.can_upgrade_tank()
 
 
 func _build() -> void:
@@ -354,6 +388,11 @@ func _build() -> void:
 	_food = _label(food_card, "", 16, AMBER)
 	_food.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_eat = _button(food_card, "Eat a ration", func(): eat())
+
+	_kit_card = _card(col, "RUN   ·   salvage buys bigger tanks")
+	_kit_label = _label(_kit_card, "", 16, AMBER)
+	_kit_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tank = _button(_kit_card, "", func(): upgrade_tank())
 
 	var parts_card := _card(col, "PARTS   ·   press to swap")
 	for slot in PartDef.Slot.values():
