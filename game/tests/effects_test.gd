@@ -1,6 +1,7 @@
 extends SceneTree
-## Headless checks for the placeholder sound and visual effects: the generated loops,
-## engine revs, road noise, wind, tyre squeal, dust, knocks, camera shake, pause and mute.
+## Headless checks for the rover's sound and visual effects: the sound files, engine
+## revs, gears and turbo, start-up and shut-down, road noise, wind, tyre squeal, the world
+## ambience, dust, knocks, camera shake, pause and mute.
 ##   godot --headless --path game --script res://tests/effects_test.gd
 
 const TRACK := "res://levels/test_track/test_track.tscn"
@@ -19,7 +20,12 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	# Most checks want a running engine from the first frame; _start_checks turns the
+	# key itself.
+	var audio_tuning := load(RoverEffects.DEFAULT_AUDIO) as AudioTuning
+	audio_tuning.start_on_spawn = false
 	_sound_checks()
+	await _start_checks(audio_tuning)
 	await _driving_checks()
 	await _ice_checks()
 	await _body_lean_checks()
@@ -34,24 +40,55 @@ func _run() -> void:
 
 func _sound_checks() -> void:
 	var started := Time.get_ticks_msec()
-	var loops := {
-		engine_idle = PlaceholderSounds.engine_idle(), engine_load = PlaceholderSounds.engine_load(),
-		road_hum = PlaceholderSounds.road_hum(), road_grit = PlaceholderSounds.road_grit(),
-		wind = PlaceholderSounds.wind(), skid = PlaceholderSounds.skid(),
-	}
-	print("generated the placeholder loops in %d ms" % (Time.get_ticks_msec() - started))
-	for key: String in loops:
-		var wav: AudioStreamWAV = loops[key]
-		_check(wav.get_length() >= 0.9 and wav.loop_mode == AudioStreamWAV.LOOP_FORWARD,
-			"%s is a looping sound (%.1f s)" % [key, wav.get_length()])
-		_check(_loudness(wav) > 0.05, "%s isn't silent" % key)
-	var thud := PlaceholderSounds.thud()
-	_check(thud.loop_mode == AudioStreamWAV.LOOP_DISABLED and _loudness(thud) > 0.01, "the thud plays once")
-	# The loops join without a click: the last sample runs into the first.
-	for key in [&"road_hum", &"wind"]:
-		var d: PackedByteArray = loops[key].data
-		var jump := absf(d.decode_s16(d.size() - 2) - d.decode_s16(0)) / 32767.0
-		_check(jump < 0.1, "%s loops without a click (jump %.3f)" % [key, jump])
+	var missing: Array[String] = []
+	for rpm in SoundBank.ENGINE_BANDS:
+		for on in [true, false]:
+			var e := SoundBank.engine_loop(rpm, on)
+			if e == null or not (e as AudioStreamOggVorbis).loop or e.get_length() < 2.0:
+				missing.append("engine %d %s" % [rpm, on])
+	_check(missing.is_empty(), "every engine loop is there and loops %s" % [missing])
+	for key in ["engine/turbo", "engine/gear_whine", "vehicle/roll_paved", "vehicle/roll_loose",
+			"vehicle/roll_ice", "vehicle/skid_squeal", "vehicle/skid_scrub", "vehicle/skid_ice",
+			"vehicle/wind_hull", "vehicle/wind_whistle", "vehicle/rattle", "cabin/cabin_air",
+			"machines/servo", "machines/drone_rotors", "machines/fuel_pump", "world/world_bed",
+			"world/shelter_bed", "world/tower_hum"]:
+		var l := SoundBank.loop(key)
+		_check(l != null and l.loop, "%s loops" % key)
+	var start := SoundBank.get_sound("engine/engine_start")
+	_check(start != null and start.get_length() > SoundBank.START_IDLE_AT, "the start clip runs past the idle hand-over")
+	_check(SoundBank.loop("engine/turbo").loop and not SoundBank.get_sound("engine/turbo").loop,
+		"looping a sound doesn't change the one-shot copy")
+	for prefix in ["vehicle/creak", "vehicle/clunk", "vehicle/impact_heavy", "vehicle/road_joint",
+			"engine/shift", "world/groan", "world/boom", "world/howl", "world/clank", "world/machine",
+			"world/ice_crack", "cabin/transponder", "machines/arm_clunk"]:
+		_check(SoundBank.takes(prefix).size() >= 2, "%s has several takes (%d)" % [prefix, SoundBank.takes(prefix).size()])
+	print("loaded the sounds in %d ms" % (Time.get_ticks_msec() - started))
+	_check(AudioServer.get_bus_index(&"World") > 0 and AudioServer.get_bus_index(&"Vehicle") > 0,
+		"the Vehicle and World buses exist")
+
+
+## Turning the key at spawn: the starter clip plays, the idle loops take over, and the
+## engine switches off and on again with the fuel.
+func _start_checks(audio_tuning: AudioTuning) -> void:
+	audio_tuning.start_on_spawn = true
+	await _start(DIRT)
+	var audio := fx.audio
+	_check(audio.starts == 1, "the engine is started at spawn")
+	var starter := audio.get_node("Starter") as AudioStreamPlayer
+	_check(starter.playing, "the starter clip is playing")
+	var during: float = fx.levels.engine
+	await _process_frames(150)
+	print("start: engine level %.2f while cranking, %.2f after; state %d" % [during, fx.levels.engine, audio.engine_state])
+	_check(during < 0.2, "the idle loops wait for the engine to catch")
+	_check(audio.engine_state == RoverAudio.EngineState.RUNNING and fx.levels.engine > 0.3, "then it idles")
+	rover.engine_running = false
+	await _process_frames(60)
+	_check(audio.stops == 1 and audio.engine_state == RoverAudio.EngineState.STOPPED, "running dry stops it")
+	_check(fx.levels.engine < 0.05 and fx.engine_rpm < 50.0, "the engine falls silent (%.2f)" % fx.levels.engine)
+	rover.engine_running = true
+	await _process_frames(90)
+	_check(audio.starts == 2, "fuel back in: the key turns again")
+	audio_tuning.start_on_spawn = false
 
 
 func _driving_checks() -> void:
@@ -62,9 +99,9 @@ func _driving_checks() -> void:
 	_check(at_rest.engine > 0.3, "the idle is audible")
 	_check(at_rest.road_hum < 0.02 and fx.dust_level < 0.03, "no road noise or dust standing still")
 	_check(at_rest.wind > 0.05 and at_rest.wind < 0.3, "a faint draft at rest (%.2f)" % at_rest.wind)
-	for p in fx.find_children("*", "AudioStreamPlayer", false, false):
-		if p.name != "Thud":
-			_check(p.playing, "%s loop is playing" % p.name)
+	var idle_loop: AudioStreamPlayer = fx.audio._engine[0].off
+	_check(idle_loop.playing and not idle_loop.stream_paused, "the idle loop is playing")
+	_check(fx.audio.get_node("WorldAmbience/WorldBed").playing, "the world's bed is playing")
 
 	rover.input_override = func(): return {accelerate = 1.0, reverse = 0.0, steer = 0.0, handbrake = false}
 	var rpm_seen := 0.0
@@ -80,7 +117,14 @@ func _driving_checks() -> void:
 	print("dirt, 8 s floored: %.0f km/h, gear %d, %.0f rpm (peak %.0f), road %.2f/%.2f, wind %.2f, dust %.2f, shake %.2f°, fov +%.1f°" % [
 		speed * 3.6, fx.gear, fx.engine_rpm, rpm_seen, fx.levels.road_hum, fx.levels.road_grit, fx.levels.wind, fx.dust_level, fx.shake_amount, cam.fov_boost])
 	_check(rpm_seen > fx.tuning.idle_rpm * 2.5, "the revs climb under throttle")
-	_check(shifts >= 1, "the placeholder gearbox shifts up (%d shifts)" % shifts)
+	_check(shifts >= 1, "the gearbox shifts up (%d shifts)" % shifts)
+	_check(fx.audio.shifts >= 1, "the shifts clunk (%d)" % fx.audio.shifts)
+	_check(fx.audio.boost > 0.2, "the turbo spools under load (%.2f)" % fx.audio.boost)
+	var band_on: int = 0
+	for e in fx.audio._engine:
+		if not e.on.stream_paused:
+			band_on += 1
+	_check(band_on >= 1 and band_on <= 2, "one or two engine bands sound at a time (%d)" % band_on)
 	_check(fx.levels.road_hum > 0.3 and fx.levels.road_grit > 0.3, "road noise rises with speed")
 	_check(fx.levels.wind > at_rest.wind * 3.0, "wind rises with speed")
 	_check(fx.dust_level > 0.3, "the tyres throw dust on dirt")
@@ -161,10 +205,12 @@ func _knock_and_stall_checks() -> void:
 	_check(fx.impacts > before, "landing a drop thuds")
 	_check(kick > 0.5, "and jolts the camera")
 
-	rover.engine_running = false
-	await _process_frames(150)
-	_check(fx.levels.engine < 0.05, "the engine falls silent when it stalls (%.2f)" % fx.levels.engine)
-	rover.engine_running = true
+	# Far-off sounds come round on their own; make one come now.
+	var amb := fx.audio.get_node("WorldAmbience") as WorldAmbience
+	var played := amb.events_played
+	amb.next_event_in = 0.0
+	await _process_frames(2)
+	_check(amb.events_played == played + 1, "the world plays something far off")
 
 
 func _pause_and_mute_checks() -> void:
@@ -172,13 +218,16 @@ func _pause_and_mute_checks() -> void:
 	paused = true
 	await process_frame
 	var held := true
-	for p in fx.find_children("*", "AudioStreamPlayer", false, false):
-		if p.name != "Thud":
-			held = held and p.stream_paused
-	_check(held, "pausing holds the sound loops")
+	for p in fx.audio.find_children("*", "AudioStreamPlayer", false, false):
+		if p.playing and not p.stream_paused:
+			print("    still playing: ", p.name)
+			held = false
+	_check(held, "pausing holds the rover's sounds")
+	_check(not fx.audio.get_node("WorldAmbience/WorldBed").stream_paused, "the world goes on")
 	paused = false
 	await process_frame
-	_check(not (fx.get_node("Wind") as AudioStreamPlayer).stream_paused, "resuming lets them play again")
+	await process_frame
+	_check(not fx.audio.get_node("CabinAir").stream_paused, "resuming lets them play again")
 
 	var cfg := ConfigFile.new()
 	var had_settings := cfg.load(RoverEffects.SETTINGS) == OK
@@ -206,17 +255,6 @@ func _start(at: Vector3, speed := 0.0) -> void:
 	rover.input_override = func(): return {accelerate = 0.0, reverse = 0.0, steer = 0.0, handbrake = false}
 	await _process_frames(90)
 	rover.linear_velocity = Vector3(0.0, 0.0, speed)
-
-
-func _loudness(wav: AudioStreamWAV) -> float:
-	var d := wav.data
-	var sum := 0.0
-	var n := 0
-	for i in range(0, d.size(), 64):
-		var v := d.decode_s16(i) / 32767.0
-		sum += v * v
-		n += 1
-	return sqrt(sum / maxi(n, 1))
 
 
 func _press(action: StringName) -> void:

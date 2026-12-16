@@ -44,7 +44,10 @@ func _run() -> void:
 	var si := plan.start_shelter
 	var road: Dictionary = plan.roads[plan.shelters[si].links[0]]
 	var pts: PackedVector2Array = road.points
-	var hs: PackedFloat32Array = road.heights
+	# Road surface: the ground beside it plus the embankment's lift.
+	var hs := PackedFloat32Array()
+	for m in pts.size():
+		hs.append(road.heights[m] + road.lift[m])
 	if road.a != si:
 		pts.reverse()
 		hs.reverse()
@@ -128,7 +131,9 @@ func _hall_shots(out_dir: String, kind: int) -> void:
 	var from: int = r.ice_from if kind == RegionPlan.HallKind.FREEZER else r.heat_from
 	var to: int = r.ice_to if kind == RegionPlan.HallKind.FREEZER else r.heat_to
 	var p: PackedVector2Array = r.points
-	var hs: PackedFloat32Array = r.heights
+	var hs := PackedFloat32Array()
+	for m in p.size():
+		hs.append(r.heights[m] + r.lift[m])
 	var name: String = RegionPlan.HALL_NAMES[kind]
 	# Outside, a little way back from the door, in the cab.
 	var k := maxi(from - 6, 1)

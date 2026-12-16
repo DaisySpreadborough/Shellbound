@@ -10,7 +10,10 @@ extends RefCounted
 ## - EMPTY: bare hardstand.
 ## Nothing stands within `yard_clearance_m` of a road, a shelter or depot pad, a hall or a
 ## tower's foundation. Rails stop at pads, halls and towers but run on across roads, and
-## the robots cross the roads with them.
+## the robots cross the roads with them. Rails are solid (the rover can't hop them) except
+## at level crossings: where a rail meets a road's embankment it rises in short pieces
+## until its head is flush with the deck, under a crossing panel, with signals either side
+## that flash while the bay's robot is near.
 ## layout() only reads the plan, so it runs on the chunk builder threads. Positions are
 ## relative to the chunk's south-west corner, like the chunk's ground mesh.
 
@@ -35,6 +38,18 @@ const RAIL_MARGIN := 7.6
 const LANE := 12.0
 const RAIL_PIECE := 32.0
 const ROBOT_STEP := 16.0
+## Rail pieces near a road are cut this short, so they can follow the embankment.
+const CROSSING_PIECE := 4.0
+## Height of the rail head above its bed's ground, and the rail's width (for collision).
+const RAIL_TOP := 0.9
+const RAIL_WIDTH := 1.6
+## Rail collision stands taller than the rail head: the rover's ray-cast wheels would
+## otherwise hop a step nearly twice their radius and the hull clears it. This stops the
+## bumper at the rail, as a real 0.5 m wheel against a 0.9 m step would.
+const RAIL_BLOCK := 1.8
+## Crossing panels are this wide across the rail; signals stand this far outside it.
+const PANEL_WIDTH := 8.5
+const SIGNAL_OUT := 6.0
 ## Paint colours, one picked per box.
 const TINTS := PropLibrary.CONTAINER_TINTS
 ## Size of the Container model the boxes are drawn with (PropLibrary).
@@ -48,14 +63,17 @@ const MODEL := Vector3(60.95, 12.95, 12.2)
 ## - tanks: storage tanks, PropLibrary's Tank (r 25, h 34) scaled to each one.
 ## - parts: everything else, by part name (see part_mesh()): sheds and their docks,
 ##   roofs, vents and downpipes.
-## - rails, beds: one 32 m (or shorter) piece each of crane rail and its concrete bed.
+## - rails, beds: one 32 m (or shorter, near crossings) piece each of crane rail and bed.
+## - panels: crossing decks (unit boxes).
 ## Colliders are [Transform3D, Vector3 size, is_cylinder]; robots are dictionaries for
-## YardRobot.
+## YardRobot; signals are {pos: Vector3, face: Vector3 (toward the road), u, robot
+## (index into robots, or -1)} for RailSignal.
 static func layout(plan: RegionPlan, key: Vector2i, heights: PackedFloat32Array, cell: float, near: bool) -> Dictionary:
 	var t := plan.tuning
 	var c := t.chunk_size_m
 	var out := {kind = Kind.EMPTY, boxes = PackedFloat32Array(), tanks = PackedFloat32Array(),
-		rails = PackedFloat32Array(), beds = PackedFloat32Array(), parts = {}, colliders = [], robots = []}
+		rails = PackedFloat32Array(), beds = PackedFloat32Array(), panels = PackedFloat32Array(),
+		parts = {}, colliders = [], robots = [], signals = []}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([plan.seed_int, key.x, key.y, "yard"])
 	var roll := rng.randf()
@@ -289,15 +307,17 @@ static func _containers(yard: Dictionary, rng: RandomNumberGenerator, near: bool
 		# Rails: both sides of the bay, in pieces that follow the ground, stopping only at
 		# pads, halls and towers. The longest clear run is where a robot can work.
 		var best := Vector2.ZERO
+		var signals: Array = []
 		for rail_v: float in [rail_a, rail_a + gauge]:
 			var run_from := -1.0
 			var ru := u_lo - EDGE * 0.5
+			var line := {v = rail_v, outward = -1.0 if rail_v == rail_a else 1.0, deck = false}
 			while ru + RAIL_PIECE <= u_hi + EDGE * 0.5:
 				var pa := _xz(yard, ru, rail_v)
 				var pb := _xz(yard, ru + RAIL_PIECE, rail_v)
 				var ok := not _blocked(yard, pa, false) and not _blocked(yard, pb, false)
 				if ok:
-					_rail_piece(yard, pa, pb, out)
+					_rail_run(yard, ru, line, out, signals)
 					if run_from < 0.0:
 						run_from = ru
 					if ru + RAIL_PIECE - run_from > best.y - best.x and rail_v == rail_a:
@@ -306,8 +326,13 @@ static func _containers(yard: Dictionary, rng: RandomNumberGenerator, near: bool
 					run_from = -1.0
 				ru += RAIL_PIECE
 		# A robot on this bay?
+		var robot := -1
 		if rng.randf() < t.robot_chance and best.y - best.x > 200.0:
+			robot = out.robots.size()
 			_robot(yard, rng, best, centre_v, gauge, out)
+		for sig: Dictionary in signals:
+			sig.robot = robot
+			out.signals.append(sig)
 
 
 ## Box collider transforms carry no scale: the size goes in the shape.
@@ -316,9 +341,113 @@ static func _box_xf(yard: Dictionary, centre: Vector3) -> Transform3D:
 	return Transform3D(basis, centre)
 
 
-static func _rail_piece(yard: Dictionary, a: Vector2, b: Vector2, out: Dictionary) -> void:
-	var ha := _height(yard, a)
-	var hb := _height(yard, b)
+## One RAIL_PIECE of rail starting at yard u. Away from roads it's a single solid piece;
+## near one it's cut short to climb the embankment, with a crossing panel and no
+## collision where it's up on the road, and signals at each end of the crossing.
+static func _rail_run(yard: Dictionary, u: float, line: Dictionary, out: Dictionary, signals: Array) -> void:
+	var v: float = line.v
+	var a := _xz(yard, u, v)
+	var b := _xz(yard, u + RAIL_PIECE, v)
+	if not (_near_road(yard, a) or _near_road(yard, b) or _near_road(yard, (a + b) * 0.5)):
+		_rail_piece(yard, a, b, out)
+		_rail_collider(yard, a, b, _height(yard, a), _height(yard, b), out)
+		return
+	var steps := int(RAIL_PIECE / CROSSING_PIECE)
+	for k in steps:
+		var su := u + k * CROSSING_PIECE
+		var sa := _xz(yard, su, v)
+		var sb := _xz(yard, su + CROSSING_PIECE, v)
+		var ta := _track(yard, sa)
+		var tb := _track(yard, sb)
+		var on_deck := ta.y == 1.0 and tb.y == 1.0
+		_rail_piece(yard, sa, sb, out, ta.x, tb.x)
+		if on_deck:
+			_panel(yard, sa, sb, ta.x, tb.x, out)
+		elif ta.y == 0.0 and tb.y == 0.0:
+			_rail_collider(yard, sa, sb, ta.x, tb.x, out)
+		# Signals where a run of deck starts and ends (one each side of the road).
+		if ta.y == 1.0 and tb.y == 1.0 and not line.deck:
+			line.deck = true
+			_signal(yard, su - 6.0, line, 1.0, signals)
+		elif ta.y == 0.0 and tb.y == 0.0 and line.deck:
+			line.deck = false
+			_signal(yard, su + 2.0, line, -1.0, signals)
+
+
+## Is a chunk-local point near a road (within the stacks' road clearance)?
+static func _near_road(yard: Dictionary, p: Vector2) -> bool:
+	var i := floori(p.x / GRID)
+	var j := floori(p.y / GRID)
+	var cells: int = yard.cells
+	if i < 0 or j < 0 or i >= cells or j >= cells:
+		return false
+	return yard.road[j * cells + i] != 0
+
+
+## Where the rail's bed sits at a chunk-local point: Vector2(height, 1 if lifted onto a
+## road's embankment so its head is flush with the surface, else 0).
+static func _track(yard: Dictionary, p: Vector2) -> Vector2:
+	var plan: RegionPlan = yard.plan
+	var ground := _height(yard, p)
+	var top := plan.road_top_at(Vector2(yard.key) * plan.tuning.chunk_size_m + p)
+	if is_nan(top):
+		return Vector2(ground, 0.0)
+	var lifted := top - RAIL_TOP + 0.05
+	if lifted > ground:
+		return Vector2(lifted, 1.0)
+	# On the embankment's lower slope: the rail runs into it at ground level.
+	return Vector2(ground, 0.5)
+
+
+## A piece's frame: x along it, y its up, z across; and its midpoint.
+static func _piece_frame(a: Vector2, b: Vector2, ha: float, hb: float) -> Array:
+	var pa := Vector3(a.x, ha, a.y)
+	var pb := Vector3(b.x, hb, b.y)
+	var along := pb - pa
+	var x := along.normalized()
+	var z := x.cross(Vector3.UP).normalized()
+	var y := z.cross(x)
+	return [x, y, z, (pa + pb) * 0.5, along.length()]
+
+
+static func _rail_collider(_yard: Dictionary, a: Vector2, b: Vector2, ha: float, hb: float, out: Dictionary) -> void:
+	var f := _piece_frame(a, b, ha, hb)
+	var y: Vector3 = f[1]
+	out.colliders.append([Transform3D(Basis(f[0], y, f[2]), f[3] + y * (RAIL_BLOCK * 0.5)),
+		Vector3(f[4], RAIL_BLOCK, RAIL_WIDTH), false])
+
+
+## A concrete crossing panel over a lifted rail piece: its top 3 cm above the road, 2 cm
+## under the rail head.
+static func _panel(_yard: Dictionary, a: Vector2, b: Vector2, ha: float, hb: float, out: Dictionary) -> void:
+	var f := _piece_frame(a, b, ha, hb)
+	var y: Vector3 = f[1]
+	_push(out.panels, Transform3D(Basis(f[0] * (f[4] + 0.05), y * 0.12, f[2] * PANEL_WIDTH),
+		f[3] + y * (RAIL_TOP - 0.08)), Color.WHITE)
+
+
+## A signal beside the rail at yard u, facing the road (`toward` is +1 when the road lies
+## ahead in u). Moved back along the rail until it's clear of every road's embankment
+## (rails can meet a road at a shallow angle); dropped if it can't be.
+static func _signal(yard: Dictionary, u: float, line: Dictionary, toward: float, signals: Array) -> void:
+	var plan: RegionPlan = yard.plan
+	var corner := Vector2(yard.key) * plan.tuning.chunk_size_m
+	var clear := plan.embankment_reach() + 2.0
+	for k in 12:
+		var p := _xz(yard, u, line.v + line.outward * SIGNAL_OUT)
+		if _blocked(yard, p, false):
+			return
+		if plan.road_distance(corner + p) > clear:
+			signals.append({pos = Vector3(p.x, _height(yard, p), p.y), face = _u_dir(yard) * toward, u = u, robot = -1})
+			return
+		u -= toward * 4.0
+
+
+static func _rail_piece(yard: Dictionary, a: Vector2, b: Vector2, out: Dictionary, ha := NAN, hb := NAN) -> void:
+	if is_nan(ha):
+		ha = _height(yard, a)
+	if is_nan(hb):
+		hb = _height(yard, b)
 	var pa := Vector3(a.x, ha, a.y)
 	var pb := Vector3(b.x, hb, b.y)
 	var along := pb - pa
@@ -338,8 +467,9 @@ static func _robot(yard: Dictionary, rng: RandomNumberGenerator, run: Vector2, c
 	var profile := PackedFloat32Array()
 	var u := from
 	while u <= to + 0.01:
-		var ha := _height(yard, _xz(yard, u, centre_v - gauge * 0.5))
-		var hb := _height(yard, _xz(yard, u, centre_v + gauge * 0.5))
+		# Over a crossing the rails rise onto the road's deck, and the robot with them.
+		var ha := _track(yard, _xz(yard, u, centre_v - gauge * 0.5)).x
+		var hb := _track(yard, _xz(yard, u, centre_v + gauge * 0.5)).x
 		profile.append((ha + hb) * 0.5)
 		u += ROBOT_STEP
 	out.robots.append({along_x = yard.along_x, u_from = from, u_to = from + (profile.size() - 1) * ROBOT_STEP,

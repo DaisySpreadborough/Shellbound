@@ -13,6 +13,9 @@ enum Kind { PAVED, LOOSE, ICE }
 @export var kind := Kind.LOOSE
 ## Multiplies the tires' grip (wheel_friction_slip). Ice is far below 1.
 @export_range(0.05, 2.0, 0.01) var grip := 1.0
+## How much harder the tires can pull (drive force) than brake or corner, as a multiple of
+## grip. Above 1 the rover gets up to speed more easily than it stops or turns (ice).
+@export_range(0.5, 10.0, 0.05) var traction := 1.0
 ## Sideways grip of the front (steering) and rear tires, as multiples of grip. Equal
 ## values keep the rover's balance as tuned; a rear well below the front lets the tail step
 ## out and the rover drift (ice).

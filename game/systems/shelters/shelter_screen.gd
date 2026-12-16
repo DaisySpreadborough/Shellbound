@@ -2,6 +2,11 @@ class_name ShelterScreen
 extends CanvasLayer
 ## What the driver does out of the rover at a shelter: eat, repair, swap parts and read the
 ## map. GameFlow opens it (the world pauses) and closes it when the player heads back out.
+##
+## The screen is a rugged tablet with a thick bezel, bolted to the inside wall of the shelter
+## (ShelterTablet). Its UI is drawn into a SubViewport and shown on the tablet's screen; a
+## camera stands in front of it while it's open. Keys and gamepad go straight to the tablet's
+## UI; the mouse is traced onto the screen through the camera.
 
 signal leave_pressed
 
@@ -9,16 +14,25 @@ const AMBER := Color("f4a259")
 const LAVENDER := Color("b98cff")
 const CYAN := Color("7fd8f0")
 const BAD := Color("ff7a59")
+const INK := Color("ece6f4")
+const DIM := Color(0.93, 0.9, 0.97, 0.55)
+## The tablet's UI layout, in pixels (16:10, matching the tablet's screen).
+const UI_SIZE := Vector2i(1152, 720)
 
 @export var rover: Rover
 @export var network: RoadNetwork
 
 var shelter: Shelter
+## The tablet in use while open.
+var tablet: ShelterTablet
 
 var _condition: RoverCondition
 var _loadout: Loadout
 var _cargo: Cargo
 var _fuel: FuelTank
+var _viewport: SubViewport
+var _ui: Control
+var _boot: ColorRect
 var _title: Label
 var _status: Label
 var _health: Label
@@ -27,11 +41,15 @@ var _food: Label
 var _eat: Button
 var _slots := {}  # PartDef.Slot -> {button, info}
 var _fuel_label: Label
+var _air: Label
 var _log: Label
 var _leave: Button
 var _map: RouteMap
 ## A level's own map in place of the route map (generated regions); redrawn on refresh.
 var _custom_map: Control
+var _open := false
+var _camera_before: Camera3D
+var _hidden_huds: Array[CanvasLayer] = []
 
 
 func _ready() -> void:
@@ -43,6 +61,11 @@ func _ready() -> void:
 	_fuel = rover.get_node_or_null(^"FuelTank")
 	_build()
 	hide()
+	# Every shelter gets its terminal on the wall, so it's there when you drive in.
+	get_tree().node_added.connect(_on_node_added)
+	for s in get_tree().get_nodes_in_group(&"shelter"):
+		_mount.call_deferred(s)
+	get_viewport().size_changed.connect(_on_resized)
 
 
 func open(at: Shelter, status: String) -> void:
@@ -56,7 +79,10 @@ func open(at: Shelter, status: String) -> void:
 		if not (_shelter_id(at) in _map.visited):
 			_map.visited.append(_shelter_id(at))
 	_refresh()
+	_open = true
 	show()
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_show_on_wall(at)
 	_leave.grab_focus()
 
 
@@ -70,12 +96,29 @@ func use_map(map: Control) -> void:
 
 
 func close() -> void:
+	_open = false
 	hide()
+	if is_instance_valid(tablet):
+		tablet.set_live(null)
+	tablet = null
+	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if is_instance_valid(_camera_before):
+		_camera_before.make_current()
+	_camera_before = null
+	for h in _hidden_huds:
+		if is_instance_valid(h):
+			h.show()
+	_hidden_huds.clear()
 	shelter = null
 
 
 func is_open() -> bool:
-	return visible
+	return _open
+
+
+## The tablet's UI viewport (its texture is what the wall screen shows).
+func ui_viewport() -> SubViewport:
+	return _viewport
 
 
 ## Eat one ration. Returns false if there is none.
@@ -134,12 +177,64 @@ func swap(slot: PartDef.Slot) -> void:
 	_refresh()
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not visible:
+func _input(event: InputEvent) -> void:
+	if not _open:
 		return
 	if event.is_action_pressed(&"interact") or event.is_action_pressed(&"ui_cancel"):
 		leave_pressed.emit()
 		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouse:
+		if not is_instance_valid(tablet):
+			return
+		var uv := tablet.screen_uv((event as InputEventMouse).position)
+		var local := event.duplicate() as InputEventMouse
+		local.position = uv * Vector2(UI_SIZE)
+		local.global_position = local.position
+		_viewport.push_input(local, true)
+	else:
+		_viewport.push_input(event, true)
+	# Keys the tablet didn't use (restart, switch level) carry on to the game.
+	if _viewport.is_input_handled():
+		get_viewport().set_input_as_handled()
+
+
+func _show_on_wall(at: Shelter) -> void:
+	tablet = ShelterTablet.attach(at)
+	tablet.set_live(_viewport.get_texture())
+	var cam := get_viewport().get_camera_3d()
+	if cam != tablet.camera:
+		_camera_before = cam
+	tablet.look(_aspect(), true)
+	for h in get_tree().get_nodes_in_group(&"hud"):
+		if h is CanvasLayer and h.visible:
+			h.hide()
+			_hidden_huds.append(h)
+	# The screen wakes as you walk up.
+	_boot.color.a = 1.0
+	var tw := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.tween_interval(0.25)
+	tw.tween_property(_boot, ^"color:a", 0.0, 0.45)
+
+
+func _aspect() -> float:
+	var s := get_viewport().get_visible_rect().size
+	return s.x / maxf(s.y, 1.0)
+
+
+func _on_resized() -> void:
+	if _open and is_instance_valid(tablet):
+		tablet.reframe(_aspect())
+
+
+func _on_node_added(node: Node) -> void:
+	if node is Shelter:
+		_mount.call_deferred(node)
+
+
+func _mount(s: Shelter) -> void:
+	if is_instance_valid(s) and s.is_inside_tree():
+		ShelterTablet.attach(s)
 
 
 func _say(text: String) -> void:
@@ -175,67 +270,194 @@ func _refresh() -> void:
 		(row.info as Label).text = part.description if part else ""
 	_fuel_label.text = "Fuel %.1f / %d L   ·   range ~%.1f km   ·   cargo %d kg" % [
 		_fuel.litres, roundi(_fuel.tuning.capacity_l), _fuel.range_m() / 1000.0, roundi(rover.cargo_kg)]
+	_air.text = "AIR SEALED   ·   TANK %d%%" % roundi(100.0 * _fuel.litres / maxf(_fuel.tuning.capacity_l, 0.001))
 	_map.queue_redraw()
 	if _custom_map:
 		_custom_map.queue_redraw()
 
 
 func _build() -> void:
-	var bg := PanelContainer.new()
+	_viewport = SubViewport.new()
+	_viewport.name = "TabletScreen"
+	_viewport.size = UI_SIZE
+	_viewport.transparent_bg = false
+	_viewport.disable_3d = true
+	_viewport.gui_embed_subwindows = true
+	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(_viewport)
+
+	_ui = Control.new()
+	_ui.name = "UI"
+	_ui.size = Vector2(UI_SIZE)
+	_ui.theme = _theme()
+	_viewport.add_child(_ui)
+	var bg := ColorRect.new()
+	bg.color = Color("100c16")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.09, 0.067, 0.12, 1.0)
-	style.set_content_margin_all(28)
-	bg.add_theme_stylebox_override(&"panel", style)
-	add_child(bg)
+	_ui.add_child(bg)
+
+	var page := VBoxContainer.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.add_theme_constant_override(&"separation", 0)
+	_ui.add_child(page)
+
+	# Status bar along the top, like a tablet's.
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override(&"panel", _box(Color("1c1526"), 0, 0, Color.TRANSPARENT, 10, 22))
+	page.add_child(bar)
+	var bar_row := HBoxContainer.new()
+	bar_row.add_theme_constant_override(&"separation", 14)
+	bar.add_child(bar_row)
+	var badge := Panel.new()
+	badge.custom_minimum_size = Vector2(14, 14)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badge.add_theme_stylebox_override(&"panel", _box(AMBER, 2))
+	bar_row.add_child(badge)
+	_title = _label(bar_row, "SHELTER", 26, AMBER)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar_row.add_child(spacer)
+	_air = _label(bar_row, "AIR SEALED", 15, CYAN)
+	_air.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	var body := MarginContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for side in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
+		body.add_theme_constant_override(side, 18)
+	page.add_child(body)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 32)
-	bg.add_child(row)
-	# The left column scrolls if the window is too short to show it all.
+	row.add_theme_constant_override(&"separation", 18)
+	body.add_child(row)
+
+	# Left: the rover and the shelter's services, as cards. Scrolls if it runs long.
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(660, 0)
+	scroll.custom_minimum_size = Vector2(520, 0)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	row.add_child(scroll)
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override(&"separation", 6)
+	col.add_theme_constant_override(&"separation", 10)
 	scroll.add_child(col)
-	_title = _label(col, "SHELTER", 32, AMBER)
-	_status = _label(col, "", 15, CYAN)
+
+	var arrival := _card(col, "")
+	_status = _label(arrival, "", 16, CYAN)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.custom_minimum_size = Vector2(600, 0)
 
-	_label(col, "ROVER", 15, LAVENDER)
-	_health = _label(col, "", 18, Color.WHITE)
-	_repair = _button(col, "Repair in the workshop", repair)
+	var rover_card := _card(col, "ROVER")
+	_health = _label(rover_card, "", 18, INK)
+	_fuel_label = _label(rover_card, "", 15, AMBER)
+	_fuel_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_repair = _button(rover_card, "Repair in the workshop", repair)
 
-	_label(col, "FOOD", 15, LAVENDER)
-	_food = _label(col, "", 17, AMBER)
-	_eat = _button(col, "Eat a ration", func(): eat())
+	var food_card := _card(col, "FOOD")
+	_food = _label(food_card, "", 16, AMBER)
+	_food.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_eat = _button(food_card, "Eat a ration", func(): eat())
 
-	_label(col, "PARTS  (press to swap)", 15, LAVENDER)
+	var parts_card := _card(col, "PARTS   ·   press to swap")
 	for slot in PartDef.Slot.values():
-		var b := _button(col, "", swap.bind(slot))
-		var info := _label(col, "", 13, Color(1, 1, 1, 0.6))
+		var b := _button(parts_card, "", swap.bind(slot))
+		var info := _label(parts_card, "", 14, DIM)
 		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		info.custom_minimum_size = Vector2(600, 0)
 		_slots[slot] = {button = b, info = info}
 
-	_fuel_label = _label(col, "", 16, AMBER)
-	_log = _label(col, "", 16, CYAN)
-	_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_log.custom_minimum_size = Vector2(600, 0)
-	_leave = _button(col, "Back to the rover  (F, or B on a gamepad)", func(): leave_pressed.emit())
-
-	var right := VBoxContainer.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(right)
-	_label(right, "MAP", 15, LAVENDER)
+	# Right: the map.
+	var right := _card(row, "MAP")
+	right.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_map = RouteMap.new()
 	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_child(_map)
+
+	# Bottom bar: what just happened, and the way out.
+	var foot := PanelContainer.new()
+	foot.add_theme_stylebox_override(&"panel", _box(Color("1c1526"), 0, 0, Color.TRANSPARENT, 10, 22))
+	page.add_child(foot)
+	var foot_row := HBoxContainer.new()
+	foot_row.add_theme_constant_override(&"separation", 16)
+	foot.add_child(foot_row)
+	_log = _label(foot_row, "", 16, CYAN)
+	_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_log.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_leave = _button(foot_row, "Back to the rover   F / B", func(): leave_pressed.emit())
+	_leave.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_leave.custom_minimum_size = Vector2(300, 0)
+	_leave.add_theme_color_override(&"font_color", Color("17111f"))
+	_leave.add_theme_color_override(&"font_hover_color", Color("17111f"))
+	_leave.add_theme_color_override(&"font_focus_color", Color("17111f"))
+	_leave.add_theme_color_override(&"font_pressed_color", Color("17111f"))
+	_leave.add_theme_stylebox_override(&"normal", _box(AMBER.darkened(0.1), 10))
+	_leave.add_theme_stylebox_override(&"hover", _box(AMBER, 10))
+	_leave.add_theme_stylebox_override(&"pressed", _box(AMBER.darkened(0.25), 10))
+	_leave.add_theme_stylebox_override(&"focus", _box(Color.TRANSPARENT, 10, 3, Color.WHITE))
+
+	# Black over the screen while it wakes up.
+	_boot = ColorRect.new()
+	_boot.color = Color(0.0, 0.0, 0.0, 0.0)
+	_boot.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_boot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.add_child(_boot)
+
+
+## A rounded card with an optional small header; returns the box to fill.
+func _card(parent: Control, heading: String) -> VBoxContainer:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override(&"panel", _box(Color("1b1424"), 12, 1, Color("2f2540"), 14))
+	parent.add_child(card)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 6)
+	card.add_child(box)
+	if not heading.is_empty():
+		_label(box, heading, 13, LAVENDER)
+	return box
+
+
+func _box(bg: Color, radius: int, border := 0, border_color := Color.TRANSPARENT, pad_y := -1, pad_x := -1) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(radius)
+	sb.set_border_width_all(border)
+	sb.border_color = border_color
+	sb.anti_aliasing = true
+	if pad_y >= 0:
+		sb.content_margin_top = pad_y
+		sb.content_margin_bottom = pad_y
+		sb.content_margin_left = pad_x if pad_x >= 0 else pad_y
+		sb.content_margin_right = pad_x if pad_x >= 0 else pad_y
+	return sb
+
+
+func _theme() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = 16
+	var pad := func(sb: StyleBoxFlat) -> StyleBoxFlat:
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		sb.content_margin_top = 9
+		sb.content_margin_bottom = 9
+		return sb
+	t.set_stylebox(&"normal", &"Button", pad.call(_box(Color("261d33"), 9, 1, Color("3a2e4b"))))
+	t.set_stylebox(&"hover", &"Button", pad.call(_box(Color("31253f"), 9, 1, Color("5a4772"))))
+	t.set_stylebox(&"pressed", &"Button", pad.call(_box(Color("1a1324"), 9, 1, AMBER)))
+	t.set_stylebox(&"disabled", &"Button", pad.call(_box(Color("19131f"), 9, 1, Color("251d2e"))))
+	t.set_stylebox(&"focus", &"Button", _box(Color.TRANSPARENT, 9, 2, AMBER))
+	t.set_color(&"font_color", &"Button", INK)
+	t.set_color(&"font_hover_color", &"Button", Color.WHITE)
+	t.set_color(&"font_focus_color", &"Button", Color.WHITE)
+	t.set_color(&"font_pressed_color", &"Button", AMBER)
+	t.set_color(&"font_disabled_color", &"Button", Color(0.93, 0.9, 0.97, 0.35))
+	t.set_font_size(&"font_size", &"Button", 17)
+	var grab := _box(Color("3a2e4b"), 4)
+	t.set_stylebox(&"grabber", &"VScrollBar", grab)
+	t.set_stylebox(&"grabber_highlight", &"VScrollBar", _box(Color("5a4772"), 4))
+	t.set_stylebox(&"grabber_pressed", &"VScrollBar", _box(AMBER, 4))
+	var track := _box(Color("17111f"), 4)
+	track.content_margin_left = 4
+	track.content_margin_right = 4
+	t.set_stylebox(&"scroll", &"VScrollBar", track)
+	return t
 
 
 func _label(parent: Control, text: String, size: int, color: Color) -> Label:
@@ -251,7 +473,6 @@ func _button(parent: Control, text: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.add_theme_font_size_override(&"font_size", 16)
 	b.pressed.connect(action)
 	parent.add_child(b)
 	return b

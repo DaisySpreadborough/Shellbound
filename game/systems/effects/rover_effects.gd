@@ -1,39 +1,40 @@
 class_name RoverEffects
 extends Node3D
-## Placeholder sound and visual effects for the rover. Child of a Rover.
+## Visual effects for the rover, and the home of its sound. Child of a Rover.
 ##
-## Sound: engine (revs follow speed through a simple gearbox and flare with the throttle),
-## road noise (low roar plus gravel crackle / tyre hiss, set per ground type), wind that
-## grows with speed, tyre squeal when a wheel slips, and a thud on hard knocks.
+## Sound lives in RoverAudio (systems/audio/), which this node adds as a child: engine,
+## tyres, wind, body, cab, machines and the world outside. M mutes all game sound.
 ## Visuals: dust, spray or ice powder from each tyre, motes in the air that streak past at
 ## speed, cabin camera shake, a touch more field of view at speed, and the body leaning
 ## on its springs in corners and under braking (visual only: the physics body stays put).
-##
-## The sounds are generated in code (PlaceholderSounds). Drop a recorded loop into any of
-## the exported streams to replace one. M mutes all game sound.
+
+## A hard knock (landing a jump, hitting something), strength 0.3..1.
+signal knocked(strength: float)
 
 const SETTINGS := "user://settings.cfg"
+const DEFAULT_AUDIO := "res://data/audio.tres"
 
 @export var tuning: EffectsTuning
-@export_group("Sound overrides")
-@export var engine_idle_stream: AudioStream
-@export var engine_load_stream: AudioStream
-@export var road_hum_stream: AudioStream
-@export var road_grit_stream: AudioStream
-@export var wind_stream: AudioStream
-@export var skid_stream: AudioStream
-@export var thud_stream: AudioStream
+## Sound levels and behaviour. Empty uses game/data/audio.tres.
+@export var audio_tuning: AudioTuning
 
-## Current readouts, for tests and debugging.
-var engine_rpm := 0.0
-var gear := 1
-## Linear loudness 0..~1.5 of each layer before the tuning's dB, keyed by layer name.
-var levels := {engine = 0.0, road_hum = 0.0, road_grit = 0.0, wind = 0.0, skid = 0.0}
+## The rover's sound.
+var audio: RoverAudio
+## Current readouts, for tests and debugging (the engine's come from RoverAudio).
+var engine_rpm: float:
+	get:
+		return audio.engine_rpm if audio else 0.0
+var gear: int:
+	get:
+		return audio.gear if audio else 1
+var levels: Dictionary:
+	get:
+		return audio.levels if audio else {}
 ## Most dust any one tyre is throwing, 0..1.
 var dust_level := 0.0
 ## Total camera shake this frame, in degrees.
 var shake_amount := 0.0
-## Knocks heard since the rover spawned.
+## Knocks felt since the rover spawned.
 var impacts := 0
 ## The body's visual lean, degrees: x pitch (+ nose down), z roll (+ left side up).
 var body_lean_deg := Vector3.ZERO
@@ -45,13 +46,10 @@ var _leaning := {}
 
 var _rover: Rover
 var _camera: CabinCamera
-var _players := {}  # layer name -> AudioStreamPlayer
-var _thud: AudioStreamPlayer
 var _dust := {}  # VehicleWheel3D -> GPUParticles3D
 var _motes: GPUParticles3D
 var _noise := FastNoiseLite.new()
 var _time := 0.0
-var _load := 0.0
 var _impact := 0.0
 var _impact_cooldown := 0.0
 var _last_velocity := Vector3.ZERO
@@ -67,19 +65,13 @@ func _ready() -> void:
 	_camera = _rover.get_node_or_null(^"CabinCamera") as CabinCamera
 	_noise.frequency = 1.0
 	_noise.fractal_octaves = 2
-	engine_rpm = tuning.idle_rpm
 	_last_velocity = _rover.linear_velocity
-
-	_add_layer(&"engine_idle", engine_idle_stream if engine_idle_stream else PlaceholderSounds.engine_idle())
-	_add_layer(&"engine_load", engine_load_stream if engine_load_stream else PlaceholderSounds.engine_load())
-	_add_layer(&"road_hum", road_hum_stream if road_hum_stream else PlaceholderSounds.road_hum())
-	_add_layer(&"road_grit", road_grit_stream if road_grit_stream else PlaceholderSounds.road_grit())
-	_add_layer(&"wind", wind_stream if wind_stream else PlaceholderSounds.wind())
-	_add_layer(&"skid", skid_stream if skid_stream else PlaceholderSounds.skid())
-	_thud = AudioStreamPlayer.new()
-	_thud.name = "Thud"
-	_thud.stream = thud_stream if thud_stream else PlaceholderSounds.thud()
-	add_child(_thud)
+	if audio_tuning == null:
+		audio_tuning = load(DEFAULT_AUDIO) as AudioTuning
+	audio = RoverAudio.new()
+	audio.name = "RoverAudio"
+	audio.setup(_rover, self, audio_tuning)
+	add_child(audio)
 
 	var dust_mesh := _particle_quad(0.6, true)
 	for child in _rover.get_children():
@@ -95,13 +87,6 @@ func _ready() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS) == OK:
 		_set_muted(cfg.get_value("audio", "muted", false))
-
-
-func _notification(what: int) -> void:
-	# Hold the loops where they are while the game is paused.
-	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_UNPAUSED:
-		for p: AudioStreamPlayer in _players.values():
-			p.stream_paused = what == NOTIFICATION_PAUSED
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -129,8 +114,7 @@ func _physics_process(delta: float) -> void:
 		_impact = maxf(_impact, strength)
 		_impact_cooldown = 0.35
 		impacts += 1
-		_thud.volume_db = tuning.thud_db + linear_to_db(strength)
-		_thud.play()
+		knocked.emit(strength)
 	# How busy the suspension is (bumps), in metres of travel per second.
 	var travel := 0.0
 	for wheel: VehicleWheel3D in _last_lengths:
@@ -147,66 +131,10 @@ func _process(delta: float) -> void:
 	var speed := absf(_rover.forward_speed)
 	var top := maxf(_rover.tuning.top_speed_mps, 1.0)
 	var speed_frac := clampf(speed / top, 0.0, 1.0)
-	var grounded := float(_rover.grounded_wheels) / maxf(_last_lengths.size(), 1.0)
-	var surface := _rover.surface
-	var slipping := float(_rover.spinning_wheels + _rover.locked_wheels) / maxf(_last_lengths.size(), 1.0)
-
-	_update_engine(delta, speed_frac)
-	var t := 1.0 - exp(-10.0 * delta)
-
-	# Road noise: only from wheels on the ground, louder and deeper with speed.
-	var road := pow(clampf(speed / tuning.road_full_speed, 0.0, 1.2), 0.8) * grounded
-	levels.road_hum = lerpf(levels.road_hum, road * surface.sound_hum, t)
-	levels.road_grit = lerpf(levels.road_grit, road * surface.sound_grit, t)
-	_set_layer(&"road_hum", levels.road_hum, tuning.road_db, 0.6 + 0.8 * speed_frac)
-	_set_layer(&"road_grit", levels.road_grit, tuning.road_db, 0.8 + 0.5 * speed_frac)
-
-	# Wind: a faint draft at rest, rising with the square of airspeed.
-	var air := _rover.linear_velocity.length()
-	var gust := tuning.still_air + (1.0 - tuning.still_air) * pow(air / tuning.wind_full_speed, 2.0)
-	levels.wind = lerpf(levels.wind, clampf(gust, 0.0, 1.6), t)
-	_set_layer(&"wind", levels.wind, tuning.wind_db, 0.75 + 0.6 * clampf(air / tuning.wind_full_speed, 0.0, 1.5))
-
-	# Tyre squeal: wheels spinning or locked, or the whole rover sliding sideways.
-	var side := absf(_rover.linear_velocity.dot(_rover.global_basis.x))
-	var slide := clampf((side - 2.0) / 6.0, 0.0, 1.0) * grounded
-	var squeal := maxf(slipping, slide) * clampf(maxf(speed, air) / 4.0, 0.0, 1.0)
-	levels.skid = lerpf(levels.skid, squeal * surface.sound_skid, t)
-	_set_layer(&"skid", levels.skid, tuning.skid_db, 0.92 + 0.15 * speed_frac + 0.05 * sin(_time * 7.0))
-
 	_apply_body_lean()
 	_update_dust(speed)
 	_update_motes(speed_frac)
 	_update_camera(delta, speed_frac)
-
-
-## A simple gearbox: the revs climb through each gear and drop at the shift, flare with
-## the throttle, and run up to the limiter when the tyres spin.
-func _update_engine(delta: float, speed_frac: float) -> void:
-	var span := 1.0 / tuning.gears
-	gear = mini(int(speed_frac / span), tuning.gears - 1) + 1
-	var within := clampf((speed_frac - (gear - 1) * span) / span, 0.0, 1.0)
-	var rev_range := tuning.max_rpm - tuning.idle_rpm
-	var target := tuning.idle_rpm
-	if absf(_rover.forward_speed) > 0.5:
-		target = tuning.idle_rpm + rev_range * (0.2 + 0.65 * within)
-	target += _rover.throttle * tuning.throttle_flare * rev_range
-	if _rover.spinning_wheels > 0:
-		target = lerpf(target, tuning.max_rpm, _rover.throttle * 0.8)
-	target = minf(target, tuning.max_rpm)
-	if not _rover.engine_running:
-		target = 0.0
-	engine_rpm = lerpf(engine_rpm, target, 1.0 - exp(-tuning.rev_rate * delta))
-	_load = lerpf(_load, _rover.throttle, 1.0 - exp(-8.0 * delta))
-
-	# Fades out as the revs die when the engine stalls.
-	var alive := clampf(engine_rpm / tuning.idle_rpm, 0.0, 1.0)
-	var rev := clampf(engine_rpm / tuning.max_rpm, 0.0, 1.0)
-	levels.engine = alive * (0.55 + 0.35 * rev + 0.25 * _load)
-	# Four-stroke four-cylinder: two firings per turn of the crank.
-	var pitch := maxf(engine_rpm / 60.0 * 2.0 / PlaceholderSounds.ENGINE_BASE_HZ, 0.05)
-	_set_layer(&"engine_idle", levels.engine * (1.0 - _load * 0.7), tuning.engine_db, pitch)
-	_set_layer(&"engine_load", levels.engine * _load, tuning.engine_db, pitch)
 
 
 ## The body leans away from the turn and pitches against acceleration, on a soft spring
@@ -283,22 +211,6 @@ func _update_camera(delta: float, speed_frac: float) -> void:
 	_camera.shake_deg = shake * shake_amount
 	_camera.shake_offset = Vector3(0.0, _noise.get_noise_2d(n, 150.0), 0.0) * shake_amount * 0.004
 	_camera.fov_boost = tuning.speed_fov_deg * speed_frac * speed_frac
-
-
-func _add_layer(key: StringName, stream: AudioStream) -> void:
-	var p := AudioStreamPlayer.new()
-	p.name = String(key).to_pascal_case()
-	p.stream = stream
-	p.volume_db = -80.0
-	add_child(p)
-	p.play()
-	_players[key] = p
-
-
-func _set_layer(key: StringName, level: float, db: float, pitch: float) -> void:
-	var p: AudioStreamPlayer = _players[key]
-	p.volume_db = db + linear_to_db(maxf(level, 0.0001))
-	p.pitch_scale = clampf(pitch, 0.05, 8.0)
 
 
 ## A soft round billboard for dust and motes. Unshaded, because a lit billboard under the

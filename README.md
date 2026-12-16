@@ -32,8 +32,10 @@ Press F2 (gamepad: Back) to jump between the start, the terrain area, the hill r
 ramp, the road ice and the frozen lake.
 
 Tires can break loose. Ask for more drive or braking than the ground can take and they spin
-or lock up (the traction lamp says WHEELSPIN or WHEELS LOCKED). On ice, ease the throttle
-to pull away and brake gently; locked wheels don't steer. If the rover rolls over, press T
+or lock up (the traction lamp says WHEELSPIN or WHEELS LOCKED). On ice the rover gets up
+to speed easily but is hard to stop or steer: turning in swings the tail out, steering
+against the slide holds a drift, holding full lock spins you round, and locked wheels don't
+steer. If the rover rolls over, press T
 (gamepad: Y) to winch it back onto its wheels.
 
 ## Controls

@@ -12,12 +12,18 @@ const DRY := Color("ff7a59")
 ## The plan's record for this depot ({stock, capacity, dry, ...}); changed in place.
 var record: Dictionary = {}
 var pump_rate_lps := 4.0
+## A remote depot (out in the open, away from the roads) also gets a tall beacon mast with
+## a slow strobe on top, so it can be steered for from kilometres away.
+var remote := false
 
 var _rover: Rover
 var _pumping := false
 var _gauge: Label3D
 var _lamp: OmniLight3D
 var _prompted := false
+var _strobe: MeshInstance3D
+var _strobe_light: OmniLight3D
+var _clock := 0.0
 
 
 func _ready() -> void:
@@ -76,6 +82,17 @@ func pump(delta: float) -> float:
 		_say("%s Tank %.1f L." % ["The depot is dry now." if is_dry() else "The tank is full.", fuel.litres])
 	_refresh()
 	return got
+
+
+func _process(delta: float) -> void:
+	if _strobe == null:
+		return
+	_clock += delta
+	# Two quick flashes every three seconds, like an aviation beacon.
+	var t := fmod(_clock, 3.0)
+	var on := t < 0.12 or (t > 0.4 and t < 0.52)
+	_strobe.visible = on
+	_strobe_light.visible = on
 
 
 func _physics_process(delta: float) -> void:
@@ -159,6 +176,8 @@ func _build() -> void:
 	_lamp.omni_range = 30.0
 	_lamp.position = Vector3(-8.5, 16.0, 0.0)
 	add_child(_lamp)
+	if remote:
+		_build_beacon(dark, glow)
 	_gauge = Label3D.new()
 	_gauge.font_size = 110
 	_gauge.pixel_size = 0.012
@@ -178,6 +197,43 @@ func _build() -> void:
 	add_child(area)
 	area.body_entered.connect(_on_body_entered)
 	area.body_exited.connect(_on_body_exited)
+
+
+## A lattice mast 42 m tall beside the depot, with a steady lamp band half way and a
+## strobe on top.
+func _build_beacon(dark: Material, glow: Material) -> void:
+	var height := 42.0
+	var at := Vector3(-5.0, 0.0, -7.0)
+	for c: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var leg := CylinderMesh.new()
+		leg.top_radius = 0.12
+		leg.bottom_radius = 0.2
+		leg.height = height
+		_mesh(leg, Vector3.ZERO, at + Vector3(c.x * 0.9, height * 0.5, c.y * 0.9), dark)
+	for k in range(1, 9):
+		_mesh(BoxMesh.new(), Vector3(2.0, 0.15, 2.0), at + Vector3(0.0, height * k / 9.0, 0.0), dark)
+	_mesh(BoxMesh.new(), Vector3(2.1, 0.7, 2.1), at + Vector3(0.0, height * 0.5, 0.0), glow)
+	_solid(BoxMesh.new(), Vector3(2.4, 0.5, 2.4), at + Vector3(0.0, 0.25, 0.0), Basis.IDENTITY, dark)
+	var strobe_mat := StandardMaterial3D.new()
+	strobe_mat.albedo_color = Color.WHITE
+	strobe_mat.emission_enabled = true
+	strobe_mat.emission = CYAN.lightened(0.5)
+	strobe_mat.emission_energy_multiplier = 16.0
+	var bulb := SphereMesh.new()
+	bulb.radius = 1.1
+	bulb.height = 2.2
+	bulb.material = strobe_mat
+	_strobe = MeshInstance3D.new()
+	_strobe.name = "Strobe"
+	_strobe.mesh = bulb
+	_strobe.position = at + Vector3(0.0, height + 1.2, 0.0)
+	add_child(_strobe)
+	_strobe_light = OmniLight3D.new()
+	_strobe_light.light_color = CYAN
+	_strobe_light.light_energy = 6.0
+	_strobe_light.omni_range = 70.0
+	_strobe_light.position = _strobe.position
+	add_child(_strobe_light)
 
 
 func _solid(mesh: PrimitiveMesh, size: Vector3, pos: Vector3, basis: Basis, mat: Material) -> void:
