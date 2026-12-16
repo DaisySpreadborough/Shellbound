@@ -7,6 +7,11 @@ extends RefCounted
 ## read it freely (except depot stock, which only the main thread touches).
 
 enum Zone { OPEN, BROKEN, APPROACH, BASE }
+enum HallKind { FREEZER, OVEN }
+const HALL_NAMES := ["freezer", "oven"]
+## Hall floors are flat out to this far past the walls, then blend back to the hills.
+const HALL_FLAT_M := 30.0
+const HALL_BLEND_M := 150.0
 const ZONE_NAMES := ["open land", "broken country", "tower approach", "tower base"]
 
 var tuning: RegionTuning
@@ -24,8 +29,17 @@ var true_tower := -1
 var shelters: Array[Dictionary] = []
 var start_shelter := -1
 ## {a, b (shelter indices; b is -1 for a tower ramp road), points: PackedVector2Array,
-##  heights: PackedFloat32Array, length, zone, ice_from, ice_to (point indices, -1 none)}
+##  heights: PackedFloat32Array, length, zone, ice_from, ice_to, heat_from, heat_to (point
+##  indices of the stretch inside a freezer or an oven, -1 none)}
 var roads: Array[Dictionary] = []
+## The giant halls roads drive through: drive-in freezers (icy floor) and industrial ovens
+## (hot floor). {kind: HallKind, centre: Vector2, axis: Vector2 (unit, along the hall),
+##  half: Vector2 (half length along, half width across), floor, height, link (road),
+##  doors: Array of {side (0 -along end, 1 +along end, 2 -across side, 3 +across side),
+##  at (metres along that wall from its middle), width}}
+var halls: Array[Dictionary] = []
+## Chunk key -> Array of hall indices whose footprint (plus blend) touches the chunk.
+var chunk_halls := {}
 ## {pos: Vector2, height, road, capacity, stock, dry: bool, required: bool}
 var depots: Array[Dictionary] = []
 
@@ -101,8 +115,82 @@ func spacing_at(p: Vector2) -> float:
 	return INF
 
 
-## Hill height, smoothly harsher nearer a tower. Roads follow a smoothed version of this.
+## Hill height, smoothly harsher nearer a tower, and flat inside and around the halls.
+## Roads follow a smoothed version of this.
 func hills_at(p: Vector2) -> float:
+	var h := raw_hills_at(p)
+	if not chunk_halls.has(chunk_key_of(p)):
+		return h
+	var flat := hall_flatten(p)
+	return lerpf(h, flat.y, flat.x)
+
+
+## How much a point is flattened to a hall floor: Vector2(weight 0..1, floor height).
+func hall_flatten(p: Vector2) -> Vector2:
+	var best := Vector2.ZERO
+	for hi: int in chunk_halls.get(chunk_key_of(p), []):
+		var h: Dictionary = halls[hi]
+		var q := hall_local(h, p)
+		var half: Vector2 = h.half
+		var out := Vector2(maxf(absf(q.x) - half.x, 0.0), maxf(absf(q.y) - half.y, 0.0)).length()
+		var w := 1.0 - smoothstep(HALL_FLAT_M, HALL_FLAT_M + HALL_BLEND_M, out)
+		if w > best.x:
+			best = Vector2(w, h.floor)
+	return best
+
+
+## Lists each hall under the chunks its footprint and blend reach (call once the halls
+## are placed; the ground reads it).
+func index_halls() -> void:
+	chunk_halls.clear()
+	for hi in halls.size():
+		var h: Dictionary = halls[hi]
+		var reach: float = (h.half as Vector2).length() + HALL_FLAT_M + HALL_BLEND_M
+		var lo := chunk_key_of(h.centre - Vector2(reach, reach))
+		var top := chunk_key_of(h.centre + Vector2(reach, reach))
+		for j in range(lo.y, top.y + 1):
+			for i in range(lo.x, top.x + 1):
+				var key := Vector2i(i, j)
+				if not chunk_halls.has(key):
+					chunk_halls[key] = []
+				chunk_halls[key].append(hi)
+
+
+## A map point in a hall's own frame: x along the hall, y across it.
+static func hall_local(h: Dictionary, p: Vector2) -> Vector2:
+	var axis: Vector2 = h.axis
+	var d: Vector2 = p - h.centre
+	return Vector2(d.dot(axis), d.dot(axis.orthogonal()))
+
+
+## A point in a hall's frame back on the map.
+static func hall_to_map(h: Dictionary, q: Vector2) -> Vector2:
+	var axis: Vector2 = h.axis
+	return h.centre + axis * q.x + axis.orthogonal() * q.y
+
+
+## The hall a point is inside (grown by `grow` metres all round), or -1.
+func hall_at(p: Vector2, grow := 0.0) -> int:
+	for i in halls.size():
+		var q := hall_local(halls[i], p)
+		var half: Vector2 = halls[i].half
+		if absf(q.x) <= half.x + grow and absf(q.y) <= half.y + grow:
+			return i
+	return -1
+
+
+## Like hall_at, but only the halls listed for a chunk (cheaper inside chunk builders).
+func hall_in_chunk(key: Vector2i, p: Vector2, grow := 0.0) -> int:
+	for i: int in chunk_halls.get(key, []):
+		var q := hall_local(halls[i], p)
+		var half: Vector2 = halls[i].half
+		if absf(q.x) <= half.x + grow and absf(q.y) <= half.y + grow:
+			return i
+	return -1
+
+
+## Hill height before the halls flatten it.
+func raw_hills_at(p: Vector2) -> float:
 	var d := tower_distance(p)
 	var t := tuning
 	var amp: float
@@ -118,7 +206,10 @@ func hills_at(p: Vector2) -> float:
 ## Small lumps off the road, bigger in rough country near the towers.
 func lumps_at(p: Vector2) -> float:
 	var rough := zone_at(p) >= Zone.APPROACH
-	return _lumps.get_noise_2d(p.x, p.y) * (tuning.rough_lump_m if rough else tuning.lump_m)
+	var lump := _lumps.get_noise_2d(p.x, p.y) * (tuning.rough_lump_m if rough else tuning.lump_m)
+	if chunk_halls.has(chunk_key_of(p)):
+		lump *= 1.0 - hall_flatten(p).x
+	return lump
 
 
 ## The ground's height at a map point: hills and lumps, flattened under roads and pads.
@@ -268,7 +359,9 @@ func summary() -> String:
 	var length := 0.0
 	for r in roads:
 		length += r.length
-	return "Seed %s: %d towers, %d shelters, %d roads (%.0f km), %d depots (%.0f L), region %.0f x %.0f km%s" % [
-		seed_text, towers.size(), shelters.size(), roads.size(), length / 1000.0, depots.size(),
+	var freezers := halls.filter(func(h): return h.kind == HallKind.FREEZER).size()
+	return "Seed %s: %d towers, %d shelters, %d roads (%.0f km), %d freezers, %d ovens, %d depots (%.0f L), region %.0f x %.0f km%s" % [
+		seed_text, towers.size(), shelters.size(), roads.size(), length / 1000.0, freezers,
+		halls.size() - freezers, depots.size(),
 		depot_litres_left(), bounds.size.x / 1000.0, bounds.size.y / 1000.0,
 		"" if attempts == 0 else ", %d reseeds" % attempts]

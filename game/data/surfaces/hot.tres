@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="SurfaceType" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/vehicle/surface_type.gd" id="1_surface"]
+
+[resource]
+script = ExtResource("1_surface")
+display_name = "Oven floor"
+grip = 0.9
+rolling_resistance = 0.01
+fuel_factor = 1.35
+kind = 0
+tire_wear = 4.0
+chassis_wear = 0.0
+rumble = 0.1
+warn_on_enter = true
+warning = "Oven floor: the heat chews tyres and the engine works harder. Don't linger."
+sound_hum = 1.1
+sound_grit = 0.5
+sound_skid = 0.5
+dust = 0.15
+dust_color = Color(0.55, 0.45, 0.42, 0.3)
+lamp_color = Color(1, 0.55, 0.25, 1)

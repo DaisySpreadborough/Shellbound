@@ -56,8 +56,40 @@ extends Resource
 @export_range(0.0, 0.3, 0.01) var road_meander := 0.07
 ## Distance between road centre-line points.
 @export_range(5.0, 50.0, 1.0, "suffix:m") var road_step_m := 20.0
-## Chance that a link in broken country or nearer a tower has an icy stretch.
-@export_range(0.0, 1.0, 0.01) var ice_chance := 0.35
+
+@export_group("Halls")
+## Ice is inside giant drive-in freezers and heat inside giant industrial ovens, each
+## built over a stretch of one link (other roads that cross one get doors too). Share of
+## links that run through each, with at least `hall_min_count` of each per region.
+@export_range(0.0, 0.5, 0.01) var freezer_share := 0.1
+@export_range(0.0, 0.5, 0.01) var oven_share := 0.08
+@export_range(0, 20) var hall_min_count := 2
+## Only links at least this long (at scale) get a hall, so shelters stay outside.
+@export_range(200.0, 20000.0, 50.0, "suffix:m") var hall_min_link_m := 1500.0
+## Hall size (not scaled): length along its road is capped at half the link.
+@export_range(100.0, 5000.0, 10.0, "suffix:m") var freezer_length_m := 1400.0
+@export_range(50.0, 2000.0, 10.0, "suffix:m") var freezer_width_m := 360.0
+@export_range(20.0, 500.0, 1.0, "suffix:m") var freezer_height_m := 90.0
+@export_range(100.0, 5000.0, 10.0, "suffix:m") var oven_length_m := 1000.0
+@export_range(50.0, 2000.0, 10.0, "suffix:m") var oven_width_m := 300.0
+@export_range(20.0, 500.0, 1.0, "suffix:m") var oven_height_m := 130.0
+## Doorways cut where a road meets a hall wall.
+@export_range(10.0, 100.0, 1.0, "suffix:m") var hall_door_width_m := 34.0
+@export_range(6.0, 80.0, 1.0, "suffix:m") var hall_door_height_m := 30.0
+
+@export_group("Yards")
+## The land between the halls is storage: each terrain chunk is one yard. Chance of each
+## kind (the rest are empty hardstand). Container yards have giant gantry robots on rails.
+@export_range(0.0, 1.0, 0.01) var container_yard_chance := 0.68
+@export_range(0.0, 1.0, 0.01) var warehouse_chance := 0.17
+@export_range(0.0, 1.0, 0.01) var tank_farm_chance := 0.1
+## Containers are this many times a standard 40 ft shipping container (12.19 x 2.59 x 2.44 m).
+@export_range(1.0, 10.0, 0.1) var container_scale := 5.0
+## Nothing is stacked closer than this to a road's edge, a pad or a hall.
+@export_range(2.0, 100.0, 1.0, "suffix:m") var yard_clearance_m := 16.0
+## Chance a container bay has a gantry robot working it, and how fast robots roll.
+@export_range(0.0, 1.0, 0.01) var robot_chance := 0.3
+@export_range(0.5, 30.0, 0.5, "suffix:m/s") var robot_speed_mps := 5.0
 
 @export_group("Depots")
 ## A link longer than this needs a depot along it (a bit under one stock tank's 4.5 km).

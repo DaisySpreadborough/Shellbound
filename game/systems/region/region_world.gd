@@ -17,6 +17,7 @@ const ROAD := preload("res://data/surfaces/road.tres")
 const ICE := preload("res://data/surfaces/ice.tres")
 const DIRT := preload("res://data/surfaces/dirt.tres")
 const ROUGH := preload("res://data/surfaces/rough.tres")
+const HOT := preload("res://data/surfaces/hot.tres")
 const ROAD_LIFT := 0.05
 ## Detailed terrain (with collision) out to this far; coarse beyond.
 const NEAR_M := 1500.0
@@ -41,12 +42,14 @@ var _mutex := Mutex.new()
 var _shelters := {}  # shelter index -> Shelter
 var _depots := {}  # depot index -> FuelDepot
 var _towers := {}  # tower index -> TowerSite
+var _halls := {}  # hall index -> IndustrialHall
 var _shelter_state := {}  # shelter index -> {visited}
 var _props: Array = []  # [node, map position, base height]
 var _stream_clock := 0.0
 var _ground_mats := {}  # rough? -> ShaderMaterial
 var _road_mat: ShaderMaterial
 var _ice_mat: ShaderMaterial
+var _hot_mat: ShaderMaterial
 var _post_mesh: BoxMesh
 var _cap_mesh: BoxMesh
 var _sky: ShaderMaterial
@@ -70,6 +73,7 @@ func setup(p: RegionPlan, start_map: Vector2, r: Rover, sky: ShaderMaterial, flo
 	_prop_root.name = "Props"
 	add_child(_prop_root)
 	_make_materials()
+	YardRobot.clock = 0.0
 	curve_radius = plan.tuning.planet_radius_m
 	RenderingServer.global_shader_parameter_set(&"sb_curve_radius", curve_radius)
 	_set_origin_uniform()
@@ -134,9 +138,10 @@ func visited_shelters() -> Array[int]:
 	return out
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if plan == null or rover == null:
 		return
+	YardRobot.clock += delta
 	var p := rover.global_position
 	if Vector2(p.x, p.z).length() > plan.tuning.rebase_m:
 		var c := plan.tuning.chunk_size_m
@@ -279,20 +284,38 @@ func _build_chunk(key: Vector2i, cell: float, near: bool) -> Dictionary:
 			indices[k] = a; indices[k + 1] = b; indices[k + 2] = c
 			indices[k + 3] = b; indices[k + 4] = d; indices[k + 5] = c
 			k += 6
-	var faces := PackedVector3Array()
-	if near:
-		faces.resize(indices.size())
-		for m in indices.size():
-			faces[m] = verts[indices[m]]
+	# Split the ground where it lies inside a hall: the hall's floor is its own surface.
+	var origin := Vector2(key) * t.chunk_size_m
+	var groups := {-1: indices}
+	if plan.chunk_halls.has(key):
+		groups = {}
+		for m in range(0, indices.size(), 3):
+			var cen := (verts[indices[m]] + verts[indices[m + 1]] + verts[indices[m + 2]]) / 3.0
+			var hi := plan.hall_in_chunk(key, origin + Vector2(cen.x, cen.z))
+			var kind: int = -1 if hi < 0 else plan.halls[hi].kind
+			if not groups.has(kind):
+				groups[kind] = PackedInt32Array()
+			var arr: PackedInt32Array = groups[kind]
+			arr.append_array([indices[m], indices[m + 1], indices[m + 2]])
+			groups[kind] = arr
+	var ground: Array = []
+	for kind: int in groups:
+		var idx: PackedInt32Array = groups[kind]
+		var faces := PackedVector3Array()
+		if near:
+			faces.resize(idx.size())
+			for m in idx.size():
+				faces[m] = verts[idx[m]]
+		ground.append({kind = kind, indices = idx, faces = faces})
 	var roads: Array = []
 	var posts := PackedVector3Array()
-	var origin := Vector2(key) * t.chunk_size_m
 	for piece: Array in plan.chunk_pieces.get(key, []):
 		roads.append(_ribbon(piece, origin, near))
 		if near:
 			_post_spots(piece, origin, posts)
-	return {key = key, cell = cell, near = near, verts = verts, normals = normals, indices = indices,
-		faces = faces, roads = roads, posts = posts}
+	var yard := ContainerYard.layout(plan, key, heights, cell, near)
+	return {key = key, cell = cell, near = near, verts = verts, normals = normals, ground = ground,
+		roads = roads, posts = posts, yard = yard}
 
 
 ## A road piece as a flat ribbon following its centre line, relative to the chunk corner.
@@ -302,6 +325,7 @@ func _ribbon(piece: Array, origin: Vector2, near: bool) -> Dictionary:
 	var hs: PackedFloat32Array = r.heights
 	var half := plan.tuning.road_width_m / 2.0
 	var icy: bool = r.ice_from >= 0 and piece[1] >= r.ice_from and piece[2] <= r.ice_to
+	var hot: bool = r.heat_from >= 0 and piece[1] >= r.heat_from and piece[2] <= r.heat_to
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -334,13 +358,15 @@ func _ribbon(piece: Array, origin: Vector2, near: bool) -> Dictionary:
 	if near:
 		for m in indices:
 			faces.append(verts[m])
-	return {icy = icy, verts = verts, normals = normals, uvs = uvs, indices = indices, faces = faces}
+	return {icy = icy, hot = hot, verts = verts, normals = normals, uvs = uvs, indices = indices, faces = faces}
 
 
 ## Reflector posts both sides of a road piece, every 40 m, off the ice.
 func _post_spots(piece: Array, origin: Vector2, out: PackedVector3Array) -> void:
 	var r: Dictionary = plan.roads[piece[0]]
 	if r.ice_from >= 0 and piece[1] >= r.ice_from and piece[2] <= r.ice_to:
+		return
+	if r.heat_from >= 0 and piece[1] >= r.heat_from and piece[2] <= r.heat_to:
 		return
 	var pts: PackedVector2Array = r.points
 	var hs: PackedFloat32Array = r.heights
@@ -367,15 +393,37 @@ func _apply_chunk(built: Dictionary) -> void:
 	var corner := map_to_world(Vector2(key) * t.chunk_size_m)
 	node.position = corner
 	var rough := plan.chunk_zone(key) >= RegionPlan.Zone.APPROACH
-	# Ground.
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = built.verts
-	arrays[Mesh.ARRAY_NORMAL] = built.normals
-	arrays[Mesh.ARRAY_INDEX] = built.indices
+	# Ground, and hall floors.
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh.surface_set_material(0, _ground_mats[rough])
+	for g: Dictionary in built.ground:
+		if (g.indices as PackedInt32Array).is_empty():
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = built.verts
+		arrays[Mesh.ARRAY_NORMAL] = built.normals
+		arrays[Mesh.ARRAY_INDEX] = g.indices
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var mat: Material = _ground_mats[rough]
+		var surface: SurfaceType = ROUGH if rough else DIRT
+		if g.kind == RegionPlan.HallKind.FREEZER:
+			mat = PropMaterials.named("freezer_floor")
+			surface = ICE
+		elif g.kind == RegionPlan.HallKind.OVEN:
+			mat = PropMaterials.named("oven_floor")
+			surface = HOT
+		mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
+		if built.near:
+			var body := StaticBody3D.new()
+			body.name = "GroundBody" if g.kind < 0 else ("FreezerFloor" if g.kind == RegionPlan.HallKind.FREEZER else "OvenFloor")
+			body.set_meta(&"surface", surface)
+			var shape := ConcavePolygonShape3D.new()
+			shape.backface_collision = true
+			shape.set_faces(g.faces)
+			var col := CollisionShape3D.new()
+			col.shape = shape
+			body.add_child(col)
+			node.add_child(body)
 	var view := MeshInstance3D.new()
 	view.name = "Ground"
 	view.mesh = mesh
@@ -383,17 +431,6 @@ func _apply_chunk(built: Dictionary) -> void:
 	# Curvature moves vertices down in the shader; keep culling from dropping them.
 	view.extra_cull_margin = 40.0
 	node.add_child(view)
-	if built.near:
-		var body := StaticBody3D.new()
-		body.name = "GroundBody"
-		body.set_meta(&"surface", ROUGH if rough else DIRT)
-		var shape := ConcavePolygonShape3D.new()
-		shape.backface_collision = true
-		shape.set_faces(built.faces)
-		var col := CollisionShape3D.new()
-		col.shape = shape
-		body.add_child(col)
-		node.add_child(body)
 	# Roads.
 	for rb: Dictionary in built.roads:
 		if (rb.verts as PackedVector3Array).size() < 4:
@@ -406,15 +443,15 @@ func _apply_chunk(built: Dictionary) -> void:
 		ra[Mesh.ARRAY_INDEX] = rb.indices
 		var rm := ArrayMesh.new()
 		rm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ra)
-		rm.surface_set_material(0, _ice_mat if rb.icy else _road_mat)
+		rm.surface_set_material(0, _ice_mat if rb.icy else (_hot_mat if rb.hot else _road_mat))
 		var rv := MeshInstance3D.new()
 		rv.mesh = rm
 		rv.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rv.extra_cull_margin = 40.0
 		if built.near:
 			var body := StaticBody3D.new()
-			body.name = "Ice" if rb.icy else "Road"
-			body.set_meta(&"surface", ICE if rb.icy else ROAD)
+			body.name = "Ice" if rb.icy else ("HotRoad" if rb.hot else "Road")
+			body.set_meta(&"surface", ICE if rb.icy else (HOT if rb.hot else ROAD))
 			var shape := ConcavePolygonShape3D.new()
 			shape.backface_collision = true
 			shape.set_faces(rb.faces)
@@ -439,8 +476,54 @@ func _apply_chunk(built: Dictionary) -> void:
 			mmi.multimesh = mm
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.add_child(mmi)
+	_apply_yard(node, built.yard, built.near)
 	_chunk_root.add_child(node)
 	_chunks[key] = {lod = built.cell, node = node, pending = 0.0}
+
+
+## A chunk's yard: stacks, sheds and tanks as MultiMeshes, rails, solid bodies near the
+## rover, and the gantry robots.
+func _apply_yard(node: Node3D, yard: Dictionary, near: bool) -> void:
+	for part in [["boxes", PropMaterials.unit_box("container"), true], ["tanks", PropMaterials.unit_cylinder("tank"), true],
+			["rails", PropMaterials.unit_box("rail"), false], ["beds", PropMaterials.unit_box("rail_bed"), false]]:
+		var buf: PackedFloat32Array = yard[part[0]]
+		if buf.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = part[1]
+		mm.instance_count = buf.size() / 16
+		mm.buffer = buf
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = (part[0] as String).capitalize()
+		mmi.multimesh = mm
+		mmi.extra_cull_margin = 40.0
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part[2] and near \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(mmi)
+	if near and not (yard.colliders as Array).is_empty():
+		var body := StaticBody3D.new()
+		body.name = "Yard"
+		for c: Array in yard.colliders:
+			var shape: Shape3D
+			if c[2]:
+				var cyl := CylinderShape3D.new()
+				cyl.radius = c[1].x
+				cyl.height = c[1].y
+				shape = cyl
+			else:
+				var box := BoxShape3D.new()
+				box.size = c[1]
+				shape = box
+			var owner_id := body.create_shape_owner(body)
+			body.shape_owner_add_shape(owner_id, shape)
+			body.shape_owner_set_transform(owner_id, c[0])
+		node.add_child(body)
+	for r: Dictionary in yard.robots:
+		var robot := YardRobot.new()
+		robot.data = r
+		node.add_child(robot)
 
 
 func _make_materials() -> void:
@@ -457,6 +540,11 @@ func _make_materials() -> void:
 	_ice_mat.set_shader_parameter(&"wet_color", Color("a9cfe0"))
 	_ice_mat.set_shader_parameter(&"dry_roughness", 0.1)
 	_ice_mat.set_shader_parameter(&"puddle_amount", 0.7)
+	_hot_mat = ShaderMaterial.new()
+	_hot_mat.shader = preload("res://art/environment/road_wet.gdshader")
+	_hot_mat.set_shader_parameter(&"tar_color", Color("3a2620"))
+	_hot_mat.set_shader_parameter(&"wet_color", Color("5a2a18"))
+	_hot_mat.set_shader_parameter(&"puddle_amount", 0.0)
 	var post_mat := ShaderMaterial.new()
 	post_mat.shader = preload("res://art/environment/region_prop.gdshader")
 	var cap_mat := ShaderMaterial.new()
@@ -494,6 +582,16 @@ func _update_props(here: Vector2) -> void:
 		elif d > keep and _depots.has(i):
 			_drop(_depots[i])
 			_depots.erase(i)
+	for i in plan.halls.size():
+		var h: Dictionary = plan.halls[i]
+		var q := RegionPlan.hall_local(h, here)
+		var half: Vector2 = h.half
+		var d := Vector2(maxf(absf(q.x) - half.x, 0.0), maxf(absf(q.y) - half.y, 0.0)).length()
+		if d < t.props_m and not _halls.has(i):
+			_spawn_hall(i)
+		elif d > keep and _halls.has(i):
+			_halls[i].queue_free()
+			_halls.erase(i)
 	for i in plan.towers.size():
 		var tw: Dictionary = plan.towers[i]
 		var d := here.distance_to(tw.pos)
@@ -549,6 +647,26 @@ func _spawn_depot(i: int) -> void:
 	node.transform = Transform3D(basis, map_to_world(dp.pos, dp.height))
 	_add_prop(node, dp.pos, dp.height)
 	_depots[i] = node
+
+
+## Halls bend with the planet in their shaders (they're too long to sink as one piece),
+## so they go straight under the prop root without a curvature entry.
+func _spawn_hall(i: int) -> void:
+	var h: Dictionary = plan.halls[i]
+	var node := IndustrialHall.new()
+	node.plan = plan
+	node.index = i
+	node.hall = h
+	var axis: Vector2 = h.axis
+	var x := Vector3(axis.x, 0.0, axis.y)
+	var z := Vector3(-axis.y, 0.0, axis.x)
+	node.transform = Transform3D(Basis(x, Vector3.UP, z), map_to_world(h.centre, h.floor))
+	_prop_root.add_child(node)
+	_halls[i] = node
+
+
+func hall_node(index: int) -> IndustrialHall:
+	return _halls.get(index)
 
 
 func _spawn_tower(i: int) -> void:
@@ -629,4 +747,6 @@ func _update_sky() -> void:
 	while others.size() < 7:
 		others.append(Vector4.ZERO)
 	_sky.set_shader_parameter(&"far_tower_count", plan.towers.size() - 1)
+	# Heavy roof beams join each tower top to its neighbours.
+	_sky.set_shader_parameter(&"link_distance", plan.tuning.s(plan.tuning.tower_spacing_m) * 1.45)
 	_sky.set_shader_parameter(&"far_towers", PackedVector4Array(others))

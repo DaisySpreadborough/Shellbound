@@ -1,8 +1,12 @@
 shader_type sky;
-// The planet's roof: a grey shell covering the whole sky, with no sun. Its ribs
-// radiate from where the tower meets the roof, with rings around that point, and
-// a large lamp hangs at every place a rib crosses a ring. Haze thickens toward
-// the horizon. The tower's trunk carries on above its 3D model up into the roof.
+// The planet's roof: a grey shell covering the whole sky, with no sun. Beams radiate
+// from the top of every tower, with rings of cross beams around each, and a large lamp
+// hangs at every place a beam crosses a ring. Heavier beams run from tower top to tower
+// top, and a beam follows the line halfway between neighbouring towers where their
+// frames meet. Haze thickens toward the horizon. Each tower's trunk carries on above
+// its 3D model up into the roof.
+// Beams and rings are laid out in metres on the roof plane (roof_height up), so they
+// line up across towers and stay put as the camera moves.
 // The tower uniforms are set by the level (scenery.gd) so the sky lines up with the model.
 
 group_uniforms colours;
@@ -16,20 +20,28 @@ uniform float haze_height : hint_range(0.01, 1.0) = 0.22;
 
 group_uniforms shell;
 uniform vec3 rib_color : source_color = vec3(0.20, 0.19, 0.23);
-uniform float spoke_count = 14.0;
-uniform float ring_count = 9.0;
-uniform float rib_width = 0.0025;
-uniform float panel_count = 30.0;
+// Beams radiating from each tower top, and the spacing of the rings round it (m).
+uniform float spoke_count = 16.0;
+uniform float ring_spacing = 1100.0;
+// Beam width on the roof (m). No beams or rings this close to a tower's centre, where
+// its trunk flares into the roof.
+uniform float rib_width = 36.0;
+uniform float hub_radius = 650.0;
+// Towers closer together than this are joined by heavier beams (0: no links).
+uniform float link_distance = 0.0;
+uniform float link_width = 110.0;
+// Faint seams between roof panels (m).
+uniform float panel_spacing = 275.0;
 uniform float panel_strength : hint_range(0.0, 1.0) = 0.25;
 uniform float rib_strength : hint_range(0.0, 1.0) = 0.8;
 
 group_uniforms lamps;
 uniform vec3 lamp_color : source_color = vec3(1.0, 0.88, 0.70);
-// Angular radius of each lamp's bright core, in radians.
-uniform float lamp_size = 0.008;
+// Radius of each lamp's bright core on the roof (m).
+uniform float lamp_size = 40.0;
 uniform float lamp_energy = 14.0;
-// Soft glow around each lamp, lighting the roof panels near it.
-uniform float lamp_glow_size = 0.06;
+// Soft glow around each lamp, lighting the roof panels near it (m).
+uniform float lamp_glow_size = 300.0;
 uniform float lamp_glow_strength = 0.7;
 
 group_uniforms tower;
@@ -51,6 +63,26 @@ uniform float tower_spread = 1.0;
 uniform float spread_distance = 4500.0;
 uniform vec4 far_towers[7];
 uniform float collar_size = 0.16;
+
+// A beam of half-width `half_w` at distance `d` (m), antialiased for `px` metres a
+// pixel, fading as it gets thinner than a pixel.
+float beam(float d, float half_w, float px) {
+	float m = 1.0 - smoothstep(max(half_w - px, 0.0), half_w + px, abs(d));
+	return m * clamp(2.0 * half_w / max(px, 1e-3), 0.12, 1.0);
+}
+
+// Distance from p to the segment a-b, and how far along it (m).
+vec2 segment(vec2 p, vec2 a, vec2 b) {
+	vec2 ab = b - a;
+	float len = max(length(ab), 1e-3);
+	float t = clamp(dot(p - a, ab) / (len * len), 0.0, 1.0);
+	return vec2(length(p - (a + ab * t)), t * len);
+}
+
+// Signed offset of x from the nearest multiple of `spacing`.
+float periodic(float x, float spacing) {
+	return (fract(x / spacing + 0.5) - 0.5) * spacing;
+}
 
 // Mask for lines at every 1/count of a periodic coordinate, width in coordinate units.
 float line_mask(float coord, float count, float width) {
@@ -108,41 +140,87 @@ void sky() {
 	vec3 dir = EYEDIR;
 	float up = dir.y;
 
-	// The roof frame is centred on the point where the tower meets the roof.
-	vec2 rel = tower_position.xz - POSITION.xz;
-	float tower_dist = max(length(rel), 1.0);
-	vec2 to_tower = rel / tower_dist;
-	vec3 hub = normalize(vec3(rel.x, roof_height - POSITION.y, rel.y));
-	float hub_angle = acos(clamp(dot(dir, hub), -1.0, 1.0));
-	vec3 ha = normalize(cross(hub, vec3(0.0, 1.0, 0.0)));
-	vec3 hb = cross(ha, hub);
-	float around = atan(dot(dir, ha), dot(dir, hb)) / TAU + 0.5;
-	float ring = hub_angle / PI;
+	// Every tower: the main one, then the others.
+	vec2 towers[8];
+	towers[0] = tower_position.xz;
+	int count = 1 + min(far_tower_count, 7);
+	for (int i = 1; i < 8; i++) {
+		towers[i] = i < count ? far_towers[i - 1].xy : vec2(0.0);
+	}
 
 	// How much haze lies between us and the roof in this direction.
 	float haze = 1.0 - smoothstep(0.0, haze_height, max(up, 0.0));
 	vec3 col = roof_color;
 
 	if (up > 0.0 && !AT_CUBEMAP_PASS) {
+		// Where this ray meets the roof, and how many metres one pixel covers there.
+		vec2 p = POSITION.xz + dir.xz * ((roof_height - POSITION.y) / max(up, 1e-4));
+		vec2 dp = fwidth(p);
+		float px = max(dp.x, dp.y);
+		// The tower whose frame this part of the roof hangs from, and the next nearest.
+		int home = 0;
+		float d1 = 1e20;
+		float d2 = 1e20;
+		for (int i = 0; i < count; i++) {
+			float d = distance(p, towers[i]);
+			if (d < d1) {
+				d2 = d1;
+				d1 = d;
+				home = i;
+			} else if (d < d2) {
+				d2 = d;
+			}
+		}
+		vec2 c = towers[home];
+		// Turn the frame so one beam points at the nearest other tower.
+		float turn = 0.0;
+		float best = 1e20;
+		for (int i = 0; i < count; i++) {
+			float d = distance(c, towers[i]);
+			if (i != home && d < best) {
+				best = d;
+				turn = atan(towers[i].y - c.y, towers[i].x - c.x);
+			}
+		}
+		vec2 rel = p - c;
+		float r = max(length(rel), 1e-3);
+		float spoke_gap = TAU / spoke_count;
+		float a = atan(rel.y, rel.x) - turn;
+		float da = (fract(a / spoke_gap + 0.5) - 0.5) * spoke_gap * r;
+		float dr = periodic(r, ring_spacing);
+		float out_of_hub = smoothstep(hub_radius, hub_radius * 1.3, r);
+
 		// Panels, darker in their middles, between faint seams.
-		float seams = max(line_mask(around, panel_count * 2.0, 0.0006 / max(sin(hub_angle), 0.05)),
-				line_mask(ring, panel_count, 0.0012));
-		col = mix(col, roof_shadow_color, seams * panel_strength);
-		// Ribs.
-		float spokes = line_mask(around, spoke_count, rib_width * 0.5 / max(sin(hub_angle), 0.05));
-		spokes *= smoothstep(collar_size * tower_spread, collar_size * tower_spread * 1.6, hub_angle);
-		float ribs = max(spokes, line_mask(ring, ring_count, rib_width));
+		float pa = (fract(a / (spoke_gap * 0.25) + 0.5) - 0.5) * spoke_gap * 0.25 * r;
+		float seams = max(beam(pa, 3.0, px), beam(periodic(r, panel_spacing), 3.0, px));
+		col = mix(col, roof_shadow_color, seams * panel_strength * out_of_hub);
+
+		// Beams: spokes and rings round this tower, the seam where two frames meet, and
+		// the heavy beams from tower to tower.
+		float ribs = max(beam(da, rib_width * 0.5, px), beam(dr, rib_width * 0.5, px)) * out_of_hub;
+		if (count > 1) {
+			ribs = max(ribs, beam((d2 - d1) * 0.5, rib_width * 0.5, px));
+		}
+		float lamp_d = r > ring_spacing * 0.5 ? length(vec2(da, dr)) : 1e20;
+		for (int i = 0; i < count; i++) {
+			for (int j = i + 1; j < count; j++) {
+				if (distance(towers[i], towers[j]) < link_distance) {
+					vec2 s = segment(p, towers[i], towers[j]);
+					ribs = max(ribs, beam(s.x, link_width * 0.5, px) * smoothstep(hub_radius * 0.6, hub_radius, min(distance(p, towers[i]), distance(p, towers[j]))));
+					// Lamps along the links too.
+					lamp_d = min(lamp_d, length(vec2(s.x, periodic(s.y, ring_spacing))));
+				}
+			}
+		}
 		col = mix(col, rib_color, ribs * rib_strength);
-		// Lamps where spokes cross rings.
-		float ka = around * spoke_count;
-		float da = (ka - round(ka)) / spoke_count * TAU * sin(hub_angle);
-		float kr = ring * ring_count;
-		float dr = (kr - round(kr)) / ring_count * PI;
-		float d = length(vec2(da, dr));
-		float real = step(0.5, round(kr)) * step(collar_size * tower_spread * 1.4, hub_angle);
-		float core = 1.0 - smoothstep(lamp_size * 0.8, lamp_size, d);
-		float glow = exp(-d / lamp_glow_size) * lamp_glow_strength;
-		col += lamp_color * (core * lamp_energy + glow) * real;
+
+		// Lamps where beams cross rings.
+		float lit = smoothstep(hub_radius * 1.2, hub_radius * 1.6, r);
+		// Far off, where a pixel covers more roof than a lamp, lamps fade rather than smear
+		// into streaks.
+		float core = (1.0 - smoothstep(lamp_size * 0.8, lamp_size + px, lamp_d)) * clamp(2.0 * lamp_size / max(px, 1e-3), 0.0, 1.0);
+		float glow = exp(-lamp_d / lamp_glow_size) * lamp_glow_strength * clamp(lamp_glow_size / max(px, 1e-3), 0.0, 1.0);
+		col += lamp_color * (core * lamp_energy + glow) * lit;
 	} else if (up > 0.0) {
 		// Radiance pass: the lamps' average light, so the scene's ambient feels lit from above.
 		col = mix(roof_color, lamp_color, 0.25);

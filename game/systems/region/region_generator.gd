@@ -4,7 +4,9 @@ extends RefCounted
 ##   1. towers   at least four, about 31 km apart; one is secretly the true tower
 ##   2. shelters scattered, sparser nearer the towers; a base shelter at every tower foot
 ##   3. roads    a Delaunay graph thinned to 2-4 links a shelter, meandering, with heights
-##   4. links    icy stretches in broken country and nearer the towers
+##   3b. halls   giant drive-in freezers and industrial ovens over some links (placed
+##               before the roads take their heights, so their floors are flat)
+##   4. links    ice inside the freezers, heat inside the ovens, doorways in hall walls
 ##   5. depots   off the road along every link longer than one stock tank
 ##   6. validate every shelter reachable, every tower by two routes; else reseed
 ## The same seed text gives the same plan on every machine.
@@ -44,9 +46,11 @@ func _build(plan: RegionPlan) -> String:
 	var why := _link_shelters(plan)
 	if not why.is_empty():
 		return why
+	_place_halls(plan)
 	_shape_roads(plan)
 	_add_ramps(plan)
-	_add_ice(plan)
+	_mark_hall_stretches(plan)
+	_cut_doors(plan)
 	_place_depots(plan)
 	_index(plan)
 	_settle_depots(plan)
@@ -243,7 +247,7 @@ func _link_shelters(plan: RegionPlan) -> String:
 		var ri := plan.roads.size()
 		plan.roads.append({a = key.x, b = key.y, points = PackedVector2Array(), heights = PackedFloat32Array(),
 			length = 0.0, zone = maxi(plan.shelters[key.x].zone, plan.shelters[key.y].zone),
-			ice_from = -1, ice_to = -1})
+			ice_from = -1, ice_to = -1, heat_from = -1, heat_to = -1})
 		plan.shelters[key.x].links.append(ri)
 		plan.shelters[key.y].links.append(ri)
 	return ""
@@ -276,10 +280,81 @@ func _find(parent: Array[int], i: int) -> int:
 
 ## Meandering centre lines with heights that follow the hills gently.
 func _shape_roads(plan: RegionPlan) -> void:
-	for r in plan.roads:
+	var through := {}
+	for h in plan.halls:
+		through[h.link] = true
+	for ri in plan.roads.size():
+		var r: Dictionary = plan.roads[ri]
 		var a: Vector2 = plan.shelters[r.a].pos
 		var b: Vector2 = plan.shelters[r.b].pos
-		_shape(plan, r, a, b, plan.shelters[r.a].height, plan.shelters[r.b].height, _t.road_meander)
+		# A road through a hall runs nearly straight, in one end door and out the other.
+		var meander := _t.road_meander * (0.12 if through.has(ri) else 1.0)
+		_shape(plan, r, a, b, plan.shelters[r.a].height, plan.shelters[r.b].height, meander)
+
+
+# 3b. Halls ---------------------------------------------------------------------------
+
+## Freezers and ovens, each centred on a link between two shelters, lying along it.
+func _place_halls(plan: RegionPlan) -> void:
+	var links: Array[int] = []
+	for ri in plan.roads.size():
+		var r: Dictionary = plan.roads[ri]
+		if r.b >= 0 and plan.shelters[r.a].pos.distance_to(plan.shelters[r.b].pos) >= _t.s(_t.hall_min_link_m):
+			links.append(ri)
+	_shuffle(links)
+	var total := plan.roads.size()
+	var want := [maxi(_t.hall_min_count, roundi(total * _t.freezer_share)),
+		maxi(_t.hall_min_count, roundi(total * _t.oven_share))]
+	var have := [0, 0]
+	for ri in links:
+		if have[0] >= want[0] and have[1] >= want[1]:
+			break
+		# Whichever kind is furthest behind its count goes next.
+		var kind := RegionPlan.HallKind.FREEZER
+		if have[0] >= want[0] or (have[1] < want[1] and float(have[1]) / maxi(want[1], 1) < float(have[0]) / maxi(want[0], 1)):
+			kind = RegionPlan.HallKind.OVEN
+		var h := _try_hall(plan, ri, kind)
+		if not h.is_empty():
+			plan.halls.append(h)
+			have[kind] += 1
+	plan.index_halls()
+
+
+func _try_hall(plan: RegionPlan, ri: int, kind: int) -> Dictionary:
+	var r: Dictionary = plan.roads[ri]
+	var a: Vector2 = plan.shelters[r.a].pos
+	var b: Vector2 = plan.shelters[r.b].pos
+	var chord := b - a
+	var freezer := kind == RegionPlan.HallKind.FREEZER
+	var length := minf(_t.freezer_length_m if freezer else _t.oven_length_m, chord.length() * 0.5)
+	var width := _t.freezer_width_m if freezer else _t.oven_width_m
+	if length < width * 0.8:
+		return {}
+	var h := {kind = kind, centre = a.lerp(b, _rng.randf_range(0.44, 0.56)), axis = chord.normalized(),
+		half = Vector2(length, width) * 0.5, floor = 0.0, link = ri, doors = [],
+		height = _t.freezer_height_m if freezer else _t.oven_height_m}
+	var reach: float = (h.half as Vector2).length()
+	var clear := RegionPlan.HALL_FLAT_M + RegionPlan.HALL_BLEND_M
+	for s in plan.shelters:
+		if _outside_distance(h, s.pos) < _t.pad_radius_m + clear + 20.0:
+			return {}
+	for t in plan.towers:
+		if _outside_distance(h, t.pos) < _dome_radius() + clear + 120.0:
+			return {}
+		if _outside_distance(h, t.ramp) < _t.pad_radius_m + clear + 20.0:
+			return {}
+	for o in plan.halls:
+		if (o.centre as Vector2).distance_to(h.centre) < reach + (o.half as Vector2).length() + clear * 2.0:
+			return {}
+	h.floor = plan.raw_hills_at(h.centre)
+	return h
+
+
+## How far a point is outside a hall's walls (0 inside).
+func _outside_distance(h: Dictionary, p: Vector2) -> float:
+	var q := RegionPlan.hall_local(h, p)
+	var half: Vector2 = h.half
+	return Vector2(maxf(absf(q.x) - half.x, 0.0), maxf(absf(q.y) - half.y, 0.0)).length()
 
 
 func _shape(plan: RegionPlan, r: Dictionary, a: Vector2, b: Vector2, ha: float, hb: float, meander: float) -> void:
@@ -351,23 +426,88 @@ func _add_ramps(plan: RegionPlan) -> void:
 		var base: Dictionary = plan.shelters[t.base_shelter]
 		t.ramp_height = base.height
 		var r := {a = t.base_shelter, b = -1, points = PackedVector2Array(), heights = PackedFloat32Array(),
-			length = 0.0, zone = RegionPlan.Zone.BASE, ice_from = -1, ice_to = -1, tower = ti}
+			length = 0.0, zone = RegionPlan.Zone.BASE, ice_from = -1, ice_to = -1, heat_from = -1,
+			heat_to = -1, tower = ti}
 		_shape(plan, r, base.pos, t.ramp, base.height, base.height, 0.0)
 		plan.roads.append(r)
 
 
 # 4. Link difficulty ------------------------------------------------------------------
 
-func _add_ice(plan: RegionPlan) -> void:
+## The stretch of every road inside a freezer is ice and inside an oven is hot floor (the
+## first such stretch of each, which with straight hall links is the only one).
+func _mark_hall_stretches(plan: RegionPlan) -> void:
 	for r in plan.roads:
-		if r.b < 0 or r.zone == RegionPlan.Zone.OPEN or _rng.randf() > _t.ice_chance:
-			continue
-		var n: int = r.points.size()
-		var from := int(n * _rng.randf_range(0.25, 0.55))
-		var to := mini(from + int(n * _rng.randf_range(0.08, 0.22)), n - 4)
-		if to - from >= 3:
-			r.ice_from = from
-			r.ice_to = to
+		var pts: PackedVector2Array = r.points
+		for k in pts.size():
+			var hi := plan.hall_in_chunk(plan.chunk_key_of(pts[k]), pts[k])
+			if hi < 0:
+				continue
+			var prefix := "ice" if plan.halls[hi].kind == RegionPlan.HallKind.FREEZER else "heat"
+			if r[prefix + "_from"] >= 0 and k > r[prefix + "_to"] + 1:
+				continue  # already has a stretch of this kind
+			if r[prefix + "_from"] < 0:
+				r[prefix + "_from"] = k
+			r[prefix + "_to"] = k
+		for prefix in ["ice", "heat"]:
+			# Keep the stretch off the road's very ends, and drop slivers.
+			if r[prefix + "_from"] >= 0:
+				r[prefix + "_from"] = maxi(r[prefix + "_from"], 1)
+				r[prefix + "_to"] = mini(r[prefix + "_to"], pts.size() - 2)
+				if r[prefix + "_to"] - r[prefix + "_from"] < 2:
+					r[prefix + "_from"] = -1
+					r[prefix + "_to"] = -1
+
+
+## A doorway wherever a road passes through a hall wall.
+func _cut_doors(plan: RegionPlan) -> void:
+	var boxes: Array[Rect2] = []
+	for r in plan.roads:
+		var pts: PackedVector2Array = r.points
+		var box := Rect2(pts[0], Vector2.ZERO)
+		for p in pts:
+			box = box.expand(p)
+		boxes.append(box)
+	for h in plan.halls:
+		var half: Vector2 = h.half
+		var reach := half.length()
+		var hall_box := Rect2(h.centre - Vector2(reach, reach), Vector2(reach, reach) * 2.0)
+		for ri in plan.roads.size():
+			if not boxes[ri].intersects(hall_box, true):
+				continue
+			var r: Dictionary = plan.roads[ri]
+			var pts: PackedVector2Array = r.points
+			for k in pts.size() - 1:
+				var qa := RegionPlan.hall_local(h, pts[k])
+				var qb := RegionPlan.hall_local(h, pts[k + 1])
+				var ina := absf(qa.x) <= half.x and absf(qa.y) <= half.y
+				var inb := absf(qb.x) <= half.x and absf(qb.y) <= half.y
+				if ina == inb:
+					continue
+				# Walk to the wall: halve the step between the inside and outside points.
+				var inside := qa if ina else qb
+				var outside := qb if ina else qa
+				for n in 14:
+					var m := (inside + outside) * 0.5
+					if absf(m.x) <= half.x and absf(m.y) <= half.y:
+						inside = m
+					else:
+						outside = m
+				var q := (inside + outside) * 0.5
+				var side: int
+				var at: float
+				if half.x - absf(q.x) < half.y - absf(q.y):
+					side = 1 if q.x > 0.0 else 0
+					at = q.y
+				else:
+					side = 3 if q.y > 0.0 else 2
+					at = q.x
+				var dup := false
+				for d in h.doors:
+					if d.side == side and absf(d.at - at) < _t.hall_door_width_m:
+						dup = true
+				if not dup:
+					h.doors.append({side = side, at = at, width = _t.hall_door_width_m})
 
 
 # 5. Depots ---------------------------------------------------------------------------
@@ -402,8 +542,25 @@ func _depot_on(plan: RegionPlan, ri: int, f: float, required: bool, gap: float) 
 	var dry := not required and _rng.randf() < _t.dry_depot_chance
 	if required:
 		cap = maxf(cap, ceilf(minf(gap * 1.25 / METRES_PER_LITRE, STOCK_TANK_L)))
-	plan.depots.append({pos = pts[k] + dir.orthogonal() * side * off, height = 0.0, road = ri,
+	var pos := pts[k] + dir.orthogonal() * side * off
+	if _near_wall(plan, pos):
+		pos = pts[k] - dir.orthogonal() * side * off
+		if _near_wall(plan, pos):
+			pos = pts[k] + dir.orthogonal() * side * _t.depot_offset_min_m
+	plan.depots.append({pos = pos, height = 0.0, road = ri,
 		capacity = cap, stock = 0.0 if dry else cap, dry = dry, required = required})
+
+
+## True within 30 m of a hall wall (a depot there would stand in it).
+func _near_wall(plan: RegionPlan, p: Vector2) -> bool:
+	for h in plan.halls:
+		var q := RegionPlan.hall_local(h, p)
+		var half: Vector2 = h.half
+		var outside := Vector2(maxf(absf(q.x) - half.x, 0.0), maxf(absf(q.y) - half.y, 0.0)).length()
+		var inside := minf(half.x - absf(q.x), half.y - absf(q.y))
+		if outside < 30.0 and inside < 30.0:
+			return true
+	return false
 
 
 ## Pads (flat ground) and the spatial index the terrain reads.
@@ -436,7 +593,8 @@ func _index(plan: RegionPlan) -> void:
 		var run := 0
 		for k in range(1, pts.size() - 1):
 			run += 1
-			if plan.chunk_key_of(pts[k]) != plan.chunk_key_of(pts[k - 1]) or run >= 32 or k == r.ice_from or k == r.ice_to:
+			if plan.chunk_key_of(pts[k]) != plan.chunk_key_of(pts[k - 1]) or run >= 32 or k == r.ice_from or k == r.ice_to \
+					or k == r.heat_from or k == r.heat_to:
 				cuts.append(k)
 				run = 0
 		cuts.append(pts.size() - 1)

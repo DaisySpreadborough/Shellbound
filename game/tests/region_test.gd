@@ -1,10 +1,12 @@
 extends SceneTree
 ## Headless checks for the procedural map prototype: the generator's rules (towers, one
 ## true tower, shelters thinning toward towers, a joined-up road graph with two ways into
-## every tower, depots on every link longer than a tank), seeds (same seed, same map),
+## every tower, depots on every link longer than a tank, freezers and ovens over roads,
+## container yards clear of the roads), seeds (same seed, same map),
 ## then the streamed level: the rover starts in a shelter on the ground, drives a road,
 ## the floating origin shifts without a jolt, curvature is on, depots pump and stay
-## spent, and shelters refill the tank.
+## spent, yard robots roll, the halls stream in with icy and hot floors, and shelters
+## refill the tank.
 ##   godot --headless --path game --script res://tests/region_test.gd
 
 const REGION := "res://levels/region/region.tscn"
@@ -117,8 +119,7 @@ func _check_plan(plan: RegionPlan) -> void:
 		depots_ok = depots_ok and not on.is_empty()
 	_check(depots_ok, "every link longer than %.1f km has a working depot" % (t.s(t.depot_link_m) / 1000.0))
 	_check(plan.depots.all(func(d): return not (d.required and d.dry)), "no depot a link needs is dry")
-	var ice := plan.roads.filter(func(r): return r.ice_from >= 0)
-	_check(ice.all(func(r): return r.zone != RegionPlan.Zone.OPEN), "ice only away from open land (%d icy links)" % ice.size())
+	_check_halls(plan)
 	# Each chunk carries exactly the road that runs through it, so its collision comes with it.
 	var pieces_ok := true
 	for key: Vector2i in plan.chunk_pieces:
@@ -188,7 +189,8 @@ func _check_level() -> void:
 	print("drove %.0f m along the road, %.1f km/h, on %s, y %.2f -> %.2f" % [moved, rover.forward_speed * 3.6,
 		rover.surface.display_name, y0, rover.global_position.y])
 	_check(moved > 250.0, "the rover drives out along a road (%.0f m)" % moved)
-	_check(rover.surface.display_name == "Road", "...on the road surface (%s)" % rover.surface.display_name)
+	# The road out may run into a freezer or an oven (its floor is the road there).
+	_check(rover.surface.display_name in ["Road", "Ice", "Oven floor"], "...on the road surface (%s)" % rover.surface.display_name)
 	_check(not rover.is_tipped(), "...upright")
 	_check(world.loaded_chunk_count() > 9, "chunks stream in around it (%d)" % world.loaded_chunk_count())
 
@@ -222,6 +224,12 @@ func _check_level() -> void:
 	if di >= 0:
 		await _visit_depot(level, world, rover, fuel, plan, di)
 
+	# The giant halls and the yard robots.
+	await _check_robots(world)
+	await _visit_hall(world, rover, plan, RegionPlan.HallKind.FREEZER)
+	await _visit_hall(world, rover, plan, RegionPlan.HallKind.OVEN)
+	rover.input_override = Callable()
+
 	# The shelter pump fills the tank for free.
 	var shelter := world.shelter_node(plan.start_shelter)
 	if shelter == null:
@@ -241,6 +249,112 @@ func _check_level() -> void:
 	await process_frame
 	await process_frame
 	_check(is_zero_approx(RegionWorld.curve_radius), "curvature is off once the region is gone")
+
+
+## Freezers and ovens: enough of each, ice and heat exactly inside them, a door at each
+## end of the road through, flat floors, no shelter inside; yards keep clear of roads.
+func _check_halls(plan: RegionPlan) -> void:
+	var t := plan.tuning
+	var freezers := plan.halls.filter(func(h): return h.kind == RegionPlan.HallKind.FREEZER).size()
+	var ovens := plan.halls.size() - freezers
+	_check(freezers >= t.hall_min_count and ovens >= t.hall_min_count, "freezers and ovens on the map (%d, %d)" % [freezers, ovens])
+	var stretches_ok := true
+	var through_ok := true
+	for ri in plan.roads.size():
+		var r: Dictionary = plan.roads[ri]
+		var pts: PackedVector2Array = r.points
+		for pair in [["ice", RegionPlan.HallKind.FREEZER], ["heat", RegionPlan.HallKind.OVEN]]:
+			var from: int = r[pair[0] + "_from"]
+			if from < 0:
+				continue
+			for k in range(from, r[pair[0] + "_to"] + 1):
+				var hi := plan.hall_at(pts[k], 1.0)
+				stretches_ok = stretches_ok and hi >= 0 and plan.halls[hi].kind == pair[1]
+	for h in plan.halls:
+		var r: Dictionary = plan.roads[h.link]
+		var key := "ice_from" if h.kind == RegionPlan.HallKind.FREEZER else "heat_from"
+		through_ok = through_ok and r[key] >= 0 and (h.doors as Array).size() >= 2
+	_check(stretches_ok, "ice lies only inside freezers and heat only inside ovens")
+	_check(through_ok, "every hall's road runs through it, in one door and out another")
+	var flat_ok := true
+	var empty_ok := true
+	for h in plan.halls:
+		for f: float in [-0.7, 0.7]:
+			var p := RegionPlan.hall_to_map(h, Vector2(0.0, f * (h.half as Vector2).y))
+			flat_ok = flat_ok and absf(plan.height_at(p) - h.floor) < 0.05
+		for s in plan.shelters:
+			empty_ok = empty_ok and plan.hall_at(s.pos, t.pad_radius_m) < 0
+	_check(flat_ok, "hall floors are flat")
+	_check(empty_ok, "no shelter stands in a hall")
+	# Yards near the start: stacks keep clear of roads, robots have rail to run on.
+	var key := plan.chunk_key_of(plan.shelters[plan.start_shelter].pos)
+	var clear_ok := true
+	var boxes := 0
+	var robots := 0
+	for dj in range(-2, 3):
+		for di in range(-2, 3):
+			var k := key + Vector2i(di, dj)
+			var yard := ContainerYard.layout(plan, k, plan.chunk_heights(k, 16.0), 16.0, false)
+			boxes += (yard.boxes as PackedFloat32Array).size() / 16
+			robots += (yard.robots as Array).size()
+			var origin := Vector2(k) * t.chunk_size_m
+			for c: Array in yard.colliders:
+				var centre := origin + Vector2(c[0].origin.x, c[0].origin.z)
+				var segs: PackedInt32Array = plan.chunk_segments.get(k, PackedInt32Array())
+				for m in range(0, segs.size(), 2):
+					var rp: PackedVector2Array = plan.roads[segs[m]].points
+					var d := Geometry2D.get_closest_point_to_segment(centre, rp[segs[m + 1]], rp[segs[m + 1] + 1]).distance_to(centre)
+					# A box's half width is at least 6 m: its centre stays beyond the road's edge.
+					clear_ok = clear_ok and d > t.road_width_m * 0.5 + 6.0
+	_check(boxes > 1000, "container yards fill the land between the roads (%d boxes in 25 chunks)" % boxes)
+	_check(robots > 0, "...with gantry robots on their rails (%d)" % robots)
+	_check(clear_ok, "...and nothing stacked on a road")
+
+
+## Drive into a hall on its road: the hall is built round the rover and the floor is its
+## surface (ice in a freezer, hot plate in an oven).
+func _visit_hall(world: RegionWorld, rover: Rover, plan: RegionPlan, kind: int) -> void:
+	var hi := -1
+	for i in plan.halls.size():
+		if plan.halls[i].kind == kind:
+			hi = i
+			break
+	var h: Dictionary = plan.halls[hi]
+	var r: Dictionary = plan.roads[h.link]
+	var from: int = r.ice_from if kind == RegionPlan.HallKind.FREEZER else r.heat_from
+	var to: int = r.ice_to if kind == RegionPlan.HallKind.FREEZER else r.heat_to
+	var k := (from + to) / 2
+	var pts: PackedVector2Array = r.points
+	world.build_around(pts[k])
+	await _frames(2)
+	var at := world.map_to_world(pts[k], r.heights[k] + 0.8)
+	var ahead := world.map_to_world(pts[k + 1], r.heights[k + 1] + 0.8)
+	rover.global_transform = Transform3D(Basis.looking_at(at - ahead, Vector3.UP), at)
+	rover.linear_velocity = Vector3.ZERO
+	rover.angular_velocity = Vector3.ZERO
+	rover.input_override = func(): return {accelerate = 0.0, reverse = 0.0, steer = 0.0, handbrake = true}
+	await _seconds(2.0)
+	var node := world.hall_node(hi)
+	var want := "Ice" if kind == RegionPlan.HallKind.FREEZER else "Oven floor"
+	_check(node != null and node.is_inside_tree(), "the %s streams in round the rover" % RegionPlan.HALL_NAMES[kind])
+	_check(rover.surface.display_name == want, "...and its road is %s (%s)" % [want, rover.surface.display_name])
+	_check(not rover.is_tipped(), "...the rover sits upright inside")
+
+
+func _check_robots(world: RegionWorld) -> void:
+	var robots: Array = world.get_node("Chunks").find_children("*", "YardRobot", true, false)
+	_check(not robots.is_empty(), "gantry robots work the yards round the rover (%d)" % robots.size())
+	if robots.is_empty():
+		return
+	var moved := 0
+	var before := {}
+	for rb: YardRobot in robots:
+		before[rb] = rb.global_position
+	await _seconds(12.0)
+	for rb: YardRobot in robots:
+		if is_instance_valid(rb) and rb.global_position.distance_to(before[rb]) > 5.0:
+			moved += 1
+	_check(moved > 0, "...and they roll along their rails (%d of %d moved)" % [moved, robots.size()])
 
 
 func _visit_depot(_level: Node, world: RegionWorld, rover: Rover, fuel: FuelTank, plan: RegionPlan, di: int) -> void:
