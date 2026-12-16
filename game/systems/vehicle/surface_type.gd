@@ -13,6 +13,15 @@ enum Kind { PAVED, LOOSE, ICE }
 @export var kind := Kind.LOOSE
 ## Multiplies the tires' grip (wheel_friction_slip). Ice is far below 1.
 @export_range(0.05, 2.0, 0.01) var grip := 1.0
+## Sideways grip of the front (steering) and rear tires, as multiples of grip. Equal
+## values keep the rover's balance as tuned; a rear well below the front lets the tail step
+## out and the rover drift (ice).
+@export_range(0.1, 3.0, 0.01) var front_side_grip := 1.0
+@export_range(0.1, 3.0, 0.01) var rear_side_grip := 1.0
+## Ice and the like: the rover may drift up to this angle between its nose and where it is
+## going before the drift help pushes the nose back (handbrake held: no limit, it can spin).
+## 0 leaves the rover alone (grippy ground). See RoverTuning's Drift group.
+@export_range(0.0, 120.0, 1.0, "suffix:°") var drift_max_deg := 0.0
 ## Extra drag from soft or broken ground, as a fraction of the rover's weight.
 @export_range(0.0, 0.3, 0.001) var rolling_resistance := 0.0
 ## Multiplies the fuel burned by throttle and speed (not idle) on this surface.

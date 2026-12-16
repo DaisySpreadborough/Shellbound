@@ -55,6 +55,9 @@ var surface_fuel_factor := 1.0
 var surface_rumble := 0.0
 ## How many wheels touch the ground this frame.
 var grounded_wheels := 0
+## Angle between where the nose points and where the rover is going, in degrees: positive
+## when the rover slides to the left of its nose. 0 when slow or airborne.
+var drift_angle := 0.0
 ## Tires spinning under power / locked under braking this frame.
 var spinning_wheels := 0
 var locked_wheels := 0
@@ -63,6 +66,7 @@ var _wheels: Array[VehicleWheel3D] = []
 var _driven_count := 0
 var _steer := 0.0
 var _wheel_grip := {}  # VehicleWheel3D -> grip multiplier of the ground under it
+var _wheel_surface := {}  # VehicleWheel3D -> SurfaceType under it (kept while airborne)
 var _tire := {}  # VehicleWheel3D -> Tire
 var _spin_rate := {}  # VehicleWheel3D -> extra wheel turn speed from slip, rad/s
 var _spin_angle := {}  # VehicleWheel3D -> extra wheel turn from slip, for the wheel mesh
@@ -135,6 +139,8 @@ func _physics_process(delta: float) -> void:
 		_steer = move_toward(_steer, shaped * lock, rate * delta)
 	steering = _steer
 
+	_drift(steer_input, handbrake, delta)
+
 	# Throttle and brakes. "Reverse" brakes while rolling forward, then reverses.
 	var force := 0.0
 	var brake_amount := 0.0
@@ -181,13 +187,56 @@ func _physics_process(delta: float) -> void:
 			Tire.LOCKED: locked_wheels += 1
 
 
+## Ice drifting. The rear tires hold less sideways than the front there (SurfaceType's
+## front/rear_side_grip), so the tail steps out on its own; this keeps the slide drivable:
+## past the surface's drift_max_deg the nose is pulled back towards the direction of travel,
+## and steering against the slide (countersteer) calms the rotation. Holding the handbrake
+## turns both off, so a handbrake turn can still swing the rover right round.
+func _drift(steer_input: float, handbrake: bool, delta: float) -> void:
+	var up := global_basis.y
+	var nose := global_basis.z - up * global_basis.z.dot(up)
+	var v := linear_velocity - up * linear_velocity.dot(up)
+	drift_angle = 0.0
+	if grounded_wheels == 0 or v.length() < 2.0 or nose.length() < 0.1:
+		return
+	# Driving backwards slides "backwards": measure against the tail instead.
+	var heading := nose if v.dot(nose) >= 0.0 else -nose
+	drift_angle = rad_to_deg(heading.signed_angle_to(v, up))
+	var max_deg := 0.0
+	for wheel in _wheels:
+		if wheel.is_in_contact() and _wheel_surface.has(wheel):
+			max_deg = maxf(max_deg, (_wheel_surface[wheel] as SurfaceType).drift_max_deg)
+	if max_deg <= 0.0 or handbrake or up.y < 0.7:
+		return
+	var yaw_rate := angular_velocity.dot(up)
+	var accel := 0.0
+	var over := absf(drift_angle) - max_deg
+	if over > 0.0:
+		accel += signf(drift_angle) * deg_to_rad(tuning.drift_return * over)
+	# Locked front wheels can't steer, so they can't start or catch a slide either.
+	var front_locked := false
+	for wheel in _wheels:
+		front_locked = front_locked or (wheel.use_as_steering and _tire[wheel] == Tire.LOCKED)
+	if not front_locked:
+		var speed_in := clampf(v.length() / 10.0, 0.0, 1.0)
+		accel += steer_input * deg_to_rad(tuning.drift_kick) * speed_in
+		# Countersteer: steering the other way to the way the rover is rotating.
+		if steer_input * yaw_rate < 0.0 and absf(drift_angle) > 3.0:
+			accel -= yaw_rate * tuning.countersteer_catch * absf(steer_input)
+	if accel != 0.0:
+		var state := PhysicsServer3D.body_get_direct_state(get_rid())
+		var inv_inertia := state.inverse_inertia.y if state else 0.0
+		if inv_inertia > 0.0:
+			apply_torque(up * accel / inv_inertia)
+
+
 ## One tire's drive and brake. A tire can push or brake the rover with at most its grip
 ## times the weight on it; ask for more and it breaks loose. A spinning tire then pushes with
 ## its lower sliding grip and holds far less sideways. A locked tire stops turning: it slides
 ## along wherever the rover is moving (so steering does nothing) until the brake eases.
 func _drive_tire(wheel: VehicleWheel3D, drive: float, brake_impulse: float, load: float, delta: float) -> void:
 	var grip: float = _wheel_grip.get(wheel, 1.0)
-	var side_grip := tuning.wheel_friction_slip * grip
+	var side_grip := tuning.wheel_friction_slip * grip * _side_balance(wheel)
 	if not wheel.is_in_contact():
 		_tire[wheel] = Tire.GRIP
 		wheel.engine_force = drive
@@ -243,6 +292,16 @@ func _drive_tire(wheel: VehicleWheel3D, drive: float, brake_impulse: float, load
 			rate = -rolling  # cancel the roll Godot gives it: the wheel stands still
 	_spin_rate[wheel] = rate
 	_turn_wheel_mesh(wheel, delta)
+
+
+## How much of its sideways grip this tire keeps on the surface under it. Slippery
+## surfaces can set the front and rear apart: a rear that lets go before the front is what
+## swings the tail out into a drift.
+func _side_balance(wheel: VehicleWheel3D) -> float:
+	var s: SurfaceType = _wheel_surface.get(wheel)
+	if s == null:
+		return 1.0
+	return s.front_side_grip if wheel.use_as_steering else s.rear_side_grip
 
 
 ## Godot turns each wheel to match the ground; add the extra turn from slip to the mesh.
@@ -351,6 +410,7 @@ func _update_surfaces() -> void:
 		if grip_modifier.is_valid():
 			g *= grip_modifier.call(s)
 		_wheel_grip[wheel] = g
+		_wheel_surface[wheel] = s
 		counts[s] = counts.get(s, 0) + 1
 		grip_sum += g
 		fuel_sum += s.fuel_factor
