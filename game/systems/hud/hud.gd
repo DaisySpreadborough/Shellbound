@@ -22,8 +22,17 @@ const LAVENDER := Color("b98cff")
 const SHORT := Color("ff7a59")  ## range will not reach the goal
 ## How urgent a vehicle message is (the same values as HeadUpDisplay.Level).
 enum Level { INFO, CAUTION, WARNING }
-## The soft-key legend under the windscreen display.
-const KEYS := "ARM  Tab|DRONE  V|WIPERS  G|LIGHTS  H|FLARE  L"
+## The soft-key legend on the windscreen display: label and input action, in order.
+## Each row shows the action's key, or its controller button once a gamepad is in use;
+## actions with no controller button drop out of the controller legend.
+const LEGEND := [["ARM", &"arm"], ["DRONE", &"drone"], ["WIPERS", &"wipers"], ["LIGHTS", &"headlights"], ["FLARE", &"flare"]]
+## Xbox names for Godot's joypad buttons (SDL layout).
+const PAD_BUTTONS := {
+	JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y",
+	JOY_BUTTON_BACK: "View", JOY_BUTTON_START: "Menu", JOY_BUTTON_LEFT_STICK: "LS", JOY_BUTTON_RIGHT_STICK: "RS",
+	JOY_BUTTON_LEFT_SHOULDER: "LB", JOY_BUTTON_RIGHT_SHOULDER: "RB",
+	JOY_BUTTON_DPAD_UP: "D-pad ↑", JOY_BUTTON_DPAD_DOWN: "D-pad ↓", JOY_BUTTON_DPAD_LEFT: "D-pad ←", JOY_BUTTON_DPAD_RIGHT: "D-pad →",
+}
 
 @export var rover: Rover
 
@@ -64,6 +73,8 @@ var _head_up_port: SubViewport
 var _status_text := ""
 var _status_color := AMBER
 var _wheel_on := false
+## True since the last input came from a gamepad (not a keyboard, mouse or racing wheel).
+var using_pad := false
 var _wheel_text := ""
 var _wheel_attention := false
 
@@ -395,7 +406,9 @@ func _update_head_up(delta: float, dash: bool) -> void:
 		d.status = {text = _status_text, color = _status_color}
 	if arm_panel and arm_panel.visible:
 		d.arm = arm_panel.menu_state()
-	d.keys = KEYS
+	d.keys = key_legend()
+	if d.has("arm"):
+		d.arm.hint = ArmPanel.PAD_HINT if using_pad else ArmPanel.HINT
 	d.forward_x = _cabin.head_up_forward_u() * HeadUpDisplay.SIZE.x
 	if _wheel_on:
 		d.wheel = {text = _wheel_text, attention = _wheel_attention}
@@ -407,6 +420,50 @@ func _update_head_up(delta: float, dash: bool) -> void:
 func _on_fuel_changed(litres: float, capacity: float) -> void:
 	_gauge.fraction = litres / capacity if capacity > 0.0 else 0.0
 	_litres.text = "%.1f / %d L" % [litres, roundi(capacity)]
+
+
+## Notice which the driver is using, keyboard or gamepad, for the key legend.
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed:
+		_set_pad(_is_gamepad(event.device))
+	elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.5:
+		_set_pad(_is_gamepad(event.device))
+	elif (event is InputEventKey and event.pressed) or (event is InputEventMouseButton and event.pressed):
+		_set_pad(false)
+
+
+func _set_pad(on: bool) -> void:
+	using_pad = on
+	if arm_panel:
+		arm_panel.set_pad_hints(on)
+
+
+## A controller with a known gamepad layout; a racing wheel isn't one, so it doesn't
+## switch the legend to controller buttons.
+static func _is_gamepad(device: int) -> bool:
+	return Input.is_joy_known(device) and not Input.get_joy_name(device).to_lower().contains("wheel")
+
+
+## "ARM  Tab|DRONE  V|...": each legend action's key, or its controller button.
+func key_legend() -> String:
+	var rows: PackedStringArray = []
+	for row in LEGEND:
+		var button := _binding(row[1], using_pad)
+		if button != "":
+			rows.append("%s  %s" % [row[0], button])
+	return "|".join(rows)
+
+
+static func _binding(action: StringName, pad: bool) -> String:
+	if not InputMap.has_action(action):
+		return ""
+	for e in InputMap.action_get_events(action):
+		if pad and e is InputEventJoypadButton:
+			return PAD_BUTTONS.get(e.button_index, "Button %d" % e.button_index)
+		if not pad and e is InputEventKey:
+			var code: Key = e.physical_keycode if e.physical_keycode != KEY_NONE else e.keycode
+			return OS.get_keycode_string(code)
+	return ""
 
 
 ## The steering wheel's status line, wherever it shows ("" with no wheel).

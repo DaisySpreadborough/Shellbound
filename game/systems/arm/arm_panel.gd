@@ -2,13 +2,14 @@ class_name ArmPanel
 extends PanelContainer
 ## The robot arm's menu: Tab (X on a gamepad) opens it, the list shows what the arm can do
 ## here, and 1-9, or up/down and Enter (D-pad and A), picks one. The rover holds still while
-## the menu is open. Esc, Tab or B closes it. Hud adds one when the rover has a RobotArm.
+## the menu is open. Esc, Tab, X or Menu (Start) closes it. Hud adds one when the rover has a RobotArm.
 ## From the driver's seat the panel goes invisible (it still takes the keys) and the
 ## windscreen display draws menu_state() instead.
 
 signal message(text: String)
 
 const HINT := "Select  1–9 / Enter     Close  Tab / Esc"
+const PAD_HINT := "Select  D-pad / A     Close  X / Menu"
 
 var arm: RobotArm
 var _rover: Rover
@@ -152,6 +153,12 @@ func _refresh() -> void:
 			if not b.disabled:
 				b.grab_focus()
 				break
+
+
+## Show the controller's buttons in the hint (Hud calls this when the input device changes).
+func set_pad_hints(pad: bool) -> void:
+	if _hint:
+		_hint.text = PAD_HINT if pad else HINT
 
 
 ## What the menu shows now, for the windscreen display: title, the items (text,
