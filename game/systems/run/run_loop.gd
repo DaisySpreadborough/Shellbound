@@ -93,11 +93,11 @@ func can_fire_flare() -> bool:
 func fire_flare() -> bool:
 	if not can_fire_flare():
 		if kit.flares <= 0 and phase != Phase.DEAD and hud:
-			hud.show_prompt("FLARE: the rack is empty. Flares turn up in salvage caches.", 4.0)
+			hud.show_prompt("FLARE RACK EMPTY\nFlares can be found in salvage caches.", 4.0, Hud.Level.CAUTION)
 		return false
 	for node in get_tree().get_nodes_in_group(&"shelter"):
 		if (node as Shelter).rover_inside() == rover:
-			_say("FLARE: the rover is in a shelter already.", 3.0)
+			_say("FLARE NOT NEEDED\nThe vehicle is already in a shelter.", 3.0)
 			return false
 	kit.use_flare()
 	_end_cold()
@@ -112,9 +112,9 @@ func fire_flare() -> bool:
 	rescue.name = "CraneRescue"
 	add_child(rescue)
 	rescue.fire(rover, tuning)
-	rescue.crane_arriving.connect(func(): _say("Something vast is coming down out of the roof.", 6.0))
+	rescue.crane_arriving.connect(func(): _say("PROXIMITY ALERT\nLarge object descending from above.", 6.0, Hud.Level.WARNING))
 	rescue.carried.connect(_set_down)
-	_say("Flare away. Hold on.", 4.0)
+	_say("FLARE LAUNCHED\nRecovery requested. Stay in the vehicle.", 4.0)
 	rescue_started.emit()
 	return true
 
@@ -137,7 +137,7 @@ func _physics_process(delta: float) -> void:
 			if fuel.litres > 0.05:
 				_end_cold()  # fuel found after all (a crate in the arm's reach)
 				phase = Phase.ROAMING
-				_say("Fuel in the tank. The engine catches; the heater roars.", 5.0)
+				_say("ENGINE RESTARTED\nFuel restored. Cabin heating on.", 5.0)
 				return
 			_go_cold(delta)
 
@@ -156,7 +156,7 @@ func _watch_tank(delta: float) -> void:
 		_nag_clock -= delta
 		if _nag_clock <= 0.0:
 			_nag_clock = 20.0
-			_say("Out of fuel. Throw the FLARE switch (L, or D-pad down): the roof crane will carry the rover back to %s." % _shelter_label(last_shelter), 10.0)
+			_say("OUT OF FUEL\nPress L (D-pad down) to launch a flare. The roof crane will return the vehicle to %s." % _shelter_label(last_shelter), 10.0, Hud.Level.WARNING)
 			stranded.emit(true)
 		return
 	stranded.emit(false)
@@ -169,7 +169,7 @@ func _start_cold() -> void:
 	_said.clear()
 	_frost.show()
 	_readout.show()
-	_say("Out of fuel and no flare in the rack. The heater dies with the engine.", 7.0)
+	_say("OUT OF FUEL · NO FLARES\nEngine stopped. Cabin heating off.", 7.0, Hud.Level.WARNING)
 
 
 func _end_cold() -> void:
@@ -178,6 +178,8 @@ func _end_cold() -> void:
 	air_pct = tuning.air_start_pct
 	_frost.hide()
 	_readout.hide()
+	if hud:
+		hud.set_status("")
 	_set_frost(0.0)
 	if drone_camera:
 		drone_camera.queue_free()
@@ -195,15 +197,19 @@ func _go_cold(delta: float) -> void:
 	var f := clampf(cold_clock / tuning.succumb_s, 0.0, 1.0)
 	cabin_c = lerpf(tuning.cabin_start_c, tuning.cabin_end_c, 1.0 - pow(1.0 - f, 1.6))
 	air_pct = lerpf(tuning.air_start_pct, tuning.air_end_pct, f * f)
-	_readout.text = "HEATER OFF   ·   CABIN %+d °C   ·   AIR %.1f %% O₂" % [roundi(cabin_c), air_pct]
+	_readout.text = "HEATING OFF   ·   CABIN %+d °C   ·   O₂ %.1f %%" % [roundi(cabin_c), air_pct]
 	_readout.modulate = Color("7fd8f0").lerp(Color("ff7a59"), f)
+	# From the driver's seat it's a status line on the windscreen display.
+	if hud:
+		hud.set_status(_readout.text, _readout.modulate)
+		_readout.visible = not hud.head_up_showing()
 	_set_frost(f)
 	if f > 0.2:
-		_say_once(&"frost", "Frost creeps in from the edges of the glass.", 6.0)
+		_say_once(&"frost", "WINDSCREEN ICING\nDemister offline.", 6.0, Hud.Level.CAUTION)
 	if f >= tuning.drone_from and drone_camera == null:
 		_launch_last_drone()
 	if f > 0.8:
-		_say_once(&"thin", "The air is thin now, and the cold is everywhere.", 6.0)
+		_say_once(&"thin", "CABIN OXYGEN CRITICAL\nLife support offline.", 6.0, Hud.Level.WARNING)
 	if drone_camera:
 		_fly_last_drone(delta, inverse_lerp(tuning.drone_from, 1.0, f))
 	if f >= 1.0:
@@ -228,9 +234,9 @@ func _launch_last_drone() -> void:
 		var km := world.rover_map().distance_to(d.pos) / 1000.0
 		_marker = _make_marker(world.map_to_world(d.pos, d.height), "FUEL  ·  %.1f km" % km)
 		add_child(_marker)
-		_say("The drone lifts off on its last charge. It finds fuel %.1f km away." % km, 9.0)
+		_say("DRONE LAUNCHED ON RESERVE\nFuel located %.1f km away." % km, 9.0)
 	else:
-		_say("The drone lifts off on its last charge. There's no fuel left anywhere.", 9.0)
+		_say("DRONE LAUNCHED ON RESERVE\nNo fuel located.", 9.0, Hud.Level.WARNING)
 
 
 func _fly_last_drone(delta: float, f: float) -> void:
@@ -422,12 +428,12 @@ func _make_marker(at: Vector3, text: String) -> Node3D:
 	return root
 
 
-func _say(text: String, seconds := 5.0) -> void:
+func _say(text: String, seconds := 5.0, level: int = Hud.Level.INFO) -> void:
 	if hud:
-		hud.show_prompt(text, seconds)
+		hud.show_prompt(text, seconds, level)
 
 
-func _say_once(key: StringName, text: String, seconds := 5.0) -> void:
+func _say_once(key: StringName, text: String, seconds := 5.0, level: int = Hud.Level.INFO) -> void:
 	if not _said.has(key):
 		_said[key] = true
-		_say(text, seconds)
+		_say(text, seconds, level)

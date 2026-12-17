@@ -143,7 +143,7 @@ rover = NodePath("../Rover")
 script = ExtResource("5_flow")
 rover = NodePath("../Rover")
 hud = NodePath("../Hud")
-intro_prompt = "Drive up the road to the beacon. Mind the ice. Esc or Start pauses."
+intro_prompt = "ROUTE SET · BEACON\nFollow the road uphill. Ice reported ahead. Esc or Start pauses."
 other_level = "res://levels/region/region.tscn"
 
 [node name="WheelSetup" type="CanvasLayer" parent="."]

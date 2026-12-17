@@ -45,42 +45,42 @@ func describe() -> String:
 ## Move the contents into the rover. Returns what happened, for a cabin prompt.
 func take_into(rover: Rover) -> String:
 	if is_empty():
-		return "The crate is empty."
+		return "CRATE EMPTY\nNothing left to take."
 	var text := ""
 	match kind:
 		Kind.FUEL:
 			var fuel := rover.get_node("FuelTank") as FuelTank
 			var added := fuel.refuel(amount)
 			if added <= 0.0:
-				return "The tank is already full."
+				return "TANK FULL\nThe fuel stays in the crate."
 			amount -= added
-			text = "Took %.1f L of fuel%s." % [added, "" if amount <= 0.05 else " (%.0f L left in the crate)" % amount]
+			text = "FUEL TRANSFERRED · %.1f L\n%s" % [added, "Crate emptied." if amount <= 0.05 else "%.0f L left in the crate." % amount]
 			if amount <= 0.05:
 				amount = 0.0
 		Kind.RATIONS:
 			(rover.get_node("Cargo") as Cargo).add_rations(int(amount))
-			text = "Loaded %s." % describe()
+			text = "CARGO LOADED\n%s." % describe()
 			amount = 0.0
 		Kind.REPAIR_KITS:
 			(rover.get_node("Cargo") as Cargo).add_repair_kits(int(amount))
-			text = "Loaded %s." % describe()
+			text = "CARGO LOADED\n%s." % describe()
 			amount = 0.0
 		Kind.PART:
 			(rover.get_node("Cargo") as Cargo).add_part(part)
-			text = "Loaded a spare part: %s. Fit it at a shelter." % part.display_name
+			text = "CARGO LOADED · SPARE PART\n%s. Fit it at a shelter." % part.display_name
 			part = null
 		Kind.SALVAGE:
 			var kit := RunKit.of(rover)
 			if kit == null:
-				return "Nowhere to stow it."
+				return "NO STORAGE\nNowhere to stow it."
 			kit.add_salvage(int(amount))
-			text = "Loaded %s (%d in the hold). Trade it for a bigger tank at a shelter." % [describe(), kit.salvage]
+			text = "CARGO LOADED · %s\n%d salvage aboard. Trade it at a shelter for a larger tank." % [describe().to_upper(), kit.salvage]
 			amount = 0.0
 		Kind.FLARE:
 			var kit := RunKit.of(rover)
 			if kit == null or not kit.add_flare():
-				return "The flare rack is full. Leave this one for later."
-			text = "Racked a flare. The cabin switch can call the roof crane again."
+				return "FLARE RACK FULL\nLeave this one for later."
+			text = "FLARE STOWED\nRoof crane recovery available (L)."
 			amount = 0.0
 	if not record.is_empty():
 		record.amount = amount

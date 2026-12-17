@@ -36,4 +36,4 @@ func _apply_quality() -> void:
 
 func _on_quality_changed(preset: QualityPreset) -> void:
 	_apply_quality()
-	$Hud.show_prompt("Graphics: %s  (F3 to change)" % preset.display_name, 2.0)
+	$Hud.show_prompt("DISPLAY\nGraphics quality: %s. F3 to change." % preset.display_name, 2.0)

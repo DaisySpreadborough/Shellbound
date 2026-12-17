@@ -1,7 +1,7 @@
 extends SceneTree
 ## Headless checks for the V1 cabin (systems/cabin/): the model loads with the game's
 ## materials, the three dash screens show live data and take over from the HUD (which
-## comes back in the drone view), the steering wheel turns with the steering, G runs
+## comes back in the drone view), the windscreen head-up display, the steering wheel turns with the steering, G runs
 ## the wipers, the stowed arm stays off the windscreen, and the cabin adds no physics.
 ##   godot --headless --path game --script res://tests/cabin_test.gd
 
@@ -54,10 +54,37 @@ func _run() -> void:
 	_check(smat != null and smat.albedo_texture is ViewportTexture, "driver screen shows a live viewport")
 	_check(hud.dash_takes_over(), "in the cabin, the dash screens take over")
 	_check(not hud.get_node(^"Instruments").visible and not hud.get_node("%Speed").visible, "floating fuel and speed readouts step back")
+
+	# Windscreen head-up display: everything that isn't part of the car goes on the glass.
+	var hud_mesh := cabin.head_up()
+	_check(hud_mesh != null and hud_mesh.visible, "the windscreen head-up display is on in the cabin")
+	var hmat := hud_mesh.material_override as ShaderMaterial if hud_mesh else null
+	_check(hmat != null and hmat.get_shader_parameter(&"hud_texture") is ViewportTexture, "it projects the HUD's live viewport")
+	if hud_mesh:
+		# Straight ahead of the driver on the glass, above the dash cowl.
+		var c := hud_mesh.get_aabb().get_center()
+		_check(c.x > 0.2 and c.x < 0.7 and c.y > 1.5 and c.y < 1.9 and c.z > 0.75 and c.z < 1.15,
+			"it sits on the glass in front of the driver (%s)" % c)
+	hud.show_prompt("LOW FUEL\nRange about 3.0 km.", 3.0, Hud.Level.CAUTION)
+	hud.set_status("HEATING OFF")
+	hud.arm_panel.open()
+	await _frames(3)
+	var d := hud.head_up_data()
+	var msg: Dictionary = d.get("message", {})
+	_check(msg.get("title", "") == "LOW FUEL" and msg.get("detail", "") == "Range about 3.0 km." and msg.get("level", -1) == Hud.Level.CAUTION,
+		"a message shows on the glass as headline and detail (%s)" % msg)
+	_check(not hud.get_node("%Prompt").visible, "the flat message box steps back")
+	_check(d.has("speed_kmh") and d.has("next_stop") and d.get("keys", "") != "", "speed, navigation and the key legend are on the glass")
+	_check(d.get("status", {}).get("text", "") == "HEATING OFF", "status lines go on the glass")
+	var arm_state: Dictionary = d.get("arm", {})
+	_check(not arm_state.get("items", []).is_empty() and hud.arm_panel.modulate.a == 0.0, "the arm menu shows on the glass, the flat panel steps back")
+	hud.arm_panel.close()
+	hud.set_status("")
 	var drone: DroneCamera = rover.get_node("DroneCamera")
 	drone.current = true
 	await _frames(3)
 	_check(not hud.dash_takes_over() and hud.get_node(^"Instruments").visible, "the HUD readouts return in the drone view")
+	_check(not hud_mesh.visible and hud.get_node("%Prompt").visible, "the drone doesn't see the windscreen display; the message is on screen")
 	rover.get_node("CabinCamera").current = true
 	await _frames(3)
 

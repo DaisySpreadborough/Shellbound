@@ -173,7 +173,8 @@ func right_rover() -> void:
 	if recovery_uses_arm and arm:
 		var action := arm.recover_action()
 		if not arm.start(action) and hud:
-			hud.show_prompt("The arm can't winch now: %s." % action.get("why", "busy"), 4.0)
+			var why := str(action.get("why", "busy"))
+			hud.show_prompt("WINCH UNAVAILABLE\n%s%s." % [why.left(1).to_upper(), why.substr(1)], 4.0, Hud.Level.CAUTION)
 		return
 	rover.right_itself()
 	var condition := rover.get_node_or_null(^"RoverCondition") as RoverCondition
@@ -236,7 +237,7 @@ func leave_shelter() -> void:
 	var next := _next_shelter(_shelter)
 	if hud and next:
 		hud.set_goal(next)
-		hud.show_prompt("Drive to %s. Tab works the robot arm, V launches the drone." % next.label, 6.0)
+		hud.show_prompt("ROUTE SET · %s\nFollow the arrow on the display. Robot arm: Tab · Drone: V." % next.label.to_upper(), 6.0)
 	_shelter = null
 
 
@@ -267,7 +268,7 @@ func _watch_shelter_bays() -> void:
 	var s := _parked_shelter()
 	if s and s != _bay_prompted and hud:
 		_bay_prompted = s
-		hud.show_prompt("%s: press F (B on a gamepad) to get out of the rover." % s.label, 6.0)
+		hud.show_prompt("%s · PARKED IN BAY\nPress F (B on a gamepad) to get out of the vehicle." % s.label.to_upper(), 6.0)
 	elif s == null and _bay_prompted and _bay_prompted.global_position.distance_to(rover.global_position) > 40.0:
 		_bay_prompted = null  # well clear of it: prompt again on the way back in
 
@@ -296,9 +297,9 @@ func _watch_for_rollover(delta: float) -> void:
 	if hud and before < tipped_prompt_delay and _tipped_time >= tipped_prompt_delay:
 		var arm := rover.get_node_or_null(^"RobotArm") as RobotArm
 		if recovery_uses_arm and arm:
-			hud.show_prompt("Rolled over. Press T (or Y on a gamepad): the robot arm winches the rover back onto its wheels for %.0f L of fuel." % arm.tuning.recover_fuel_l, 8.0)
+			hud.show_prompt("ROLLOVER DETECTED\nPress T (Y on a gamepad) to winch the vehicle upright with the robot arm. Uses %.0f L of fuel." % arm.tuning.recover_fuel_l, 8.0, Hud.Level.WARNING)
 		else:
-			hud.show_prompt("Rolled over. Press T (or Y on a gamepad) to winch the rover back onto its wheels.", 8.0)
+			hud.show_prompt("ROLLOVER DETECTED\nPress T (Y on a gamepad) to winch the vehicle upright.", 8.0, Hud.Level.WARNING)
 
 
 func restart() -> void:
@@ -340,7 +341,7 @@ func _on_fuel_emptied() -> void:
 
 func _on_fuel_low() -> void:
 	if hud and state == State.DRIVING:
-		hud.show_prompt("Fuel low: about %.1f km of range left." % (_fuel.range_m() / 1000.0), 5.0)
+		hud.show_prompt("LOW FUEL\nRange about %.1f km. Refuel soon." % (_fuel.range_m() / 1000.0), 5.0, Hud.Level.CAUTION)
 
 
 func _on_surface_changed(surface: SurfaceType) -> void:
@@ -350,7 +351,7 @@ func _on_surface_changed(surface: SurfaceType) -> void:
 	if _clock - last < surface_warning_cooldown:
 		return
 	_warned_at[surface] = _clock
-	hud.show_prompt(surface.warning, 4.0)
+	hud.show_prompt(surface.warning, 4.0, Hud.Level.CAUTION)
 
 
 func _on_goal_reached(_by: Rover, goal: GoalZone) -> void:

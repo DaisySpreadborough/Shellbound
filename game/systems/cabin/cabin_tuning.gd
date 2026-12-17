@@ -25,3 +25,16 @@ extends Resource
 @export_group("Screens")
 ## How often the dash screens redraw.
 @export_range(1.0, 60.0, 1.0, "suffix:Hz") var screen_hz := 12.0
+
+@export_group("Head-up display")
+## Where the windscreen display sits, seen from the driver's seat: the middle of it, in
+## degrees below straight ahead.
+@export_range(-30.0, 10.0, 0.5, "suffix:°") var head_up_pitch_deg := 1.0
+## How far its middle sits toward the passenger side, in degrees: the driver's door
+## pillar is close on the left, so the glass runs further to the right.
+@export_range(-30.0, 30.0, 0.5, "suffix:°") var head_up_yaw_deg := 8.0
+## How wide and tall it looks from the driver's seat.
+@export_range(10.0, 80.0, 0.5, "suffix:°") var head_up_width_deg := 64.0
+@export_range(5.0, 30.0, 0.5, "suffix:°") var head_up_height_deg := 25.0
+## How bright the projection is on the glass.
+@export_range(0.2, 3.0, 0.05) var head_up_brightness := 1.5

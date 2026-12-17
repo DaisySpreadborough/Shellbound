@@ -105,15 +105,15 @@ func actions() -> Array[Dictionary]:
 				target = _rover.to_global(Vector3(-1.3, 0.6, 1.5 if part == RoverCondition.Part.ENGINE else 0.0)),
 				run = func() -> String:
 					if not _cargo.use_repair_kit():
-						return "No repair kits left."
+						return "NO REPAIR KITS\nFind kits in salvage crates."
 					var gained := _condition.repair(part, tuning.kit_repair)
-					return "%s repaired to %d%% (+%d%%)." % [RoverCondition.PART_NAMES[part], roundi(_condition.health(part) * 100.0), roundi(gained * 100.0)],
+					return "REPAIR COMPLETE · %s %d%%\nRestored %d%% with a repair kit." % [RoverCondition.PART_NAMES[part].to_upper(), roundi(_condition.health(part) * 100.0), roundi(gained * 100.0)],
 			})
 	var fuel_why := ""
 	if _fuel and _fuel.litres < tuning.recover_fuel_l:
 		fuel_why = "needs %.0f L of fuel" % tuning.recover_fuel_l
 	list.append({
-		label = "Winch free / right the rover (costs %.0f L)" % tuning.recover_fuel_l,
+		label = "Winch upright / free (uses %.0f L)" % tuning.recover_fuel_l,
 		enabled = fuel_why.is_empty() and _rover.linear_velocity.length() < 2.0,
 		why = fuel_why if not fuel_why.is_empty() else ("" if _rover.linear_velocity.length() < 2.0 else "stop the rover first"),
 		seconds = tuning.recover_seconds,
@@ -175,7 +175,7 @@ func _recover() -> String:
 	_rover.right_itself()
 	if _condition:
 		_condition.settle()
-	return "The arm levered the rover free (%.0f L of fuel)." % tuning.recover_fuel_l
+	return "VEHICLE RECOVERED\nThe robot arm winch used %.0f L of fuel." % tuning.recover_fuel_l
 
 
 func _reach_to(crate: Node3D) -> float:

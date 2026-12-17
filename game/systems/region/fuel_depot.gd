@@ -52,19 +52,19 @@ func rover_parked() -> Rover:
 func toggle_pump() -> bool:
 	if _pumping:
 		_pumping = false
-		_say("Pump stopped. %s" % _stock_text())
+		_say("PUMP STOPPED\nDepot: %s" % _stock_text())
 		return false
 	if rover_parked() == null:
 		return false
 	if is_dry():
-		_say("This depot is dry.")
+		_say("FUEL DEPOT EMPTY\nNo fuel left at this depot.", Hud.Level.CAUTION)
 		return false
 	var fuel := _rover.get_node(^"FuelTank") as FuelTank
 	if fuel.litres >= fuel.tuning.capacity_l - 0.05:
-		_say("The tank is already full. %s" % _stock_text())
+		_say("TANK FULL\nDepot: %s" % _stock_text())
 		return false
 	_pumping = true
-	_say("Pumping…")
+	_say("REFUELLING\nPress F (B) to stop the pump.")
 	return true
 
 
@@ -79,7 +79,7 @@ func pump(delta: float) -> float:
 	record.stock = maxf(stock() - got, 0.0)
 	if got < want - 1e-4 or is_dry():
 		_pumping = false
-		_say("%s Tank %.1f L." % ["The depot is dry now." if is_dry() else "The tank is full.", fuel.litres])
+		_say("%s\nTank %.1f L." % ["REFUELLING STOPPED · DEPOT EMPTY" if is_dry() else "REFUELLING COMPLETE · TANK FULL", fuel.litres])
 	_refresh()
 	return got
 
@@ -100,7 +100,7 @@ func _physics_process(delta: float) -> void:
 		pump(delta)
 	elif _rover and not _prompted and rover_parked():
 		_prompted = true
-		_say("Fuel depot: %s Press F (B on a gamepad) to pump." % _stock_text() if not is_dry() else "Fuel depot: dry. Someone got here first.")
+		_say("FUEL DEPOT · %d L AVAILABLE\nPress F (B on a gamepad) to start the pump." % roundi(stock()) if not is_dry() else "FUEL DEPOT EMPTY\nNo fuel left at this depot.")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -113,10 +113,10 @@ func _stock_text() -> String:
 	return "about %d L left." % roundi(stock())
 
 
-func _say(text: String) -> void:
+func _say(text: String, level: int = Hud.Level.INFO) -> void:
 	var hud := get_tree().get_first_node_in_group(&"hud") as Hud
 	if hud:
-		hud.show_prompt(text, 5.0)
+		hud.show_prompt(text, 5.0, level)
 
 
 func _refresh() -> void:
