@@ -115,6 +115,14 @@ the flare and the roof crane carrying the rover back to the last shelter, and ru
 with no flare (the cold, the drone marking the nearest depot, the end, a new seed next).
 
 ```
+godot --headless --path game --script res://tests/dressing_test.gd
+```
+
+This checks the roadside work sites: the robot and equipment models, sites kept off the
+roads, pads and container stacks, and a robot that walks between jobs, stays on its site,
+keeps out of the rover's way and stops to watch the rover with brighter eyes.
+
+```
 godot --headless --path game --script res://tests/handling_test.gd
 ```
 

@@ -90,6 +90,9 @@ static func layout(plan: RegionPlan, key: Vector2i, heights: PackedFloat32Array,
 	var yard := {plan = plan, key = key, heights = heights, cell = cell, n = int(round(c / cell)),
 		along_x = rng.randf() < 0.5, size = c}
 	_block(yard)
+	# Roadside work sites (SiteDressing) keep their ground.
+	for site: Dictionary in SiteDressing.sites(plan, key):
+		_mark_capsule(yard.hard, yard.cells, site.pos, site.pos, site.radius + 8.0)
 	match kind:
 		Kind.CONTAINERS:
 			_containers(yard, rng, near, out)

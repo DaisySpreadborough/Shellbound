@@ -34,6 +34,9 @@ const CONTAINER_LIGHT_M := 700.0
 const FITTINGS_M := 900.0
 const YARD_TILE := 256.0
 const SMALL_PARTS := ["dock", "vent", "downpipe"]
+## Work site equipment is drawn out to here (tall pieces a little farther).
+const SITE_M := 700.0
+const SITE_TALL_M := 1100.0
 
 ## The planet radius the curvature globals are set to right now (0 = flat). Shader
 ## globals can't be read back at runtime, so this mirrors them.
@@ -94,6 +97,8 @@ func setup(p: RegionPlan, start_map: Vector2, r: Rover, sky: ShaderMaterial, flo
 	add_child(_container_detail)
 	_make_materials()
 	YardRobot.clock = 0.0
+	Walker.target = r
+	Walker.look_m = plan.tuning.walker_look_m
 	curve_radius = plan.tuning.planet_radius_m
 	RenderingServer.global_shader_parameter_set(&"sb_curve_radius", curve_radius)
 	_set_origin_uniform()
@@ -354,8 +359,9 @@ func _build_chunk(key: Vector2i, cell: float, near: bool) -> Dictionary:
 			_post_spots(piece, origin, posts)
 		_cable_spans(piece, origin, cables)
 	var yard := ContainerYard.layout(plan, key, heights, cell, near)
+	var dressing := SiteDressing.layout(plan, key, heights, cell) if near else {}
 	return {key = key, cell = cell, near = near, verts = verts, normals = normals, ground = ground,
-		roads = roads, posts = posts, cables = cables, yard = yard}
+		roads = roads, posts = posts, cables = cables, yard = yard, dressing = dressing}
 
 
 ## A road piece as a flat ribbon following its centre line, relative to the chunk corner,
@@ -624,6 +630,8 @@ func _apply_chunk(built: Dictionary) -> void:
 		cmi.visibility_range_end = 1400.0
 		node.add_child(cmi)
 	_apply_yard(node, built.yard, built.near)
+	if not (built.dressing as Dictionary).is_empty():
+		_apply_dressing(node, built.dressing)
 	_chunk_root.add_child(node)
 	_chunks[key] = {lod = built.cell, node = node, pending = 0.0}
 
@@ -693,6 +701,45 @@ func _apply_yard(node: Node3D, yard: Dictionary, near: bool) -> void:
 			if sig.robot >= 0:
 				signal_node.robot = robots[sig.robot]
 			node.add_child(signal_node)
+
+
+## A near chunk's work sites (SiteDressing): the equipment as MultiMeshes, its colliders,
+## a light under each light mast, and the robots.
+func _apply_dressing(node: Node3D, dressing: Dictionary) -> void:
+	for piece: String in dressing.pieces:
+		var mmi := _yard_mmi(node, piece, PropLibrary.mesh(piece), dressing.pieces[piece], true)
+		mmi.visibility_range_end = SITE_TALL_M if piece in SiteDressing.TALL else SITE_M
+		mmi.visibility_range_end_margin = 40.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	if not (dressing.colliders as Array).is_empty():
+		var body := StaticBody3D.new()
+		body.name = "SiteBodies"
+		for c: Array in dressing.colliders:
+			var box := BoxShape3D.new()
+			box.size = c[1]
+			var owner_id := body.create_shape_owner(body)
+			body.shape_owner_add_shape(owner_id, box)
+			body.shape_owner_set_transform(owner_id, c[0])
+		node.add_child(body)
+	for xf: Transform3D in dressing.lamps:
+		var lamp := SpotLight3D.new()
+		lamp.name = "MastLight"
+		lamp.transform = xf
+		lamp.light_color = Color(0.85, 0.92, 1.0)
+		lamp.light_energy = 6.0
+		lamp.spot_range = 40.0
+		lamp.spot_angle = 50.0
+		lamp.spot_attenuation = 0.8
+		lamp.shadow_enabled = false
+		lamp.light_volumetric_fog_energy = 0.6
+		lamp.distance_fade_enabled = true
+		lamp.distance_fade_begin = 350.0
+		lamp.distance_fade_length = 80.0
+		node.add_child(lamp)
+	for w: Dictionary in dressing.walkers:
+		var walker := Walker.new()
+		walker.data = w
+		node.add_child(walker)
 
 
 func _yard_mmi(node: Node3D, n: String, mesh: Mesh, buf: PackedFloat32Array, shadows: bool) -> MultiMeshInstance3D:
