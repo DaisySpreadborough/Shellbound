@@ -1,7 +1,7 @@
 class_name RoverAudio
 extends Node3D
 ## Everything the driver hears from the rover, from inside the sealed cab. RoverEffects
-## adds one to its rover; it sits at the rover's origin so the 3D sounds (creaks, knocks,
+## adds one to its rover; it sits at the rover's origin so the 3D sounds (knocks,
 ## the arm, the airlock) come from where they happen on the vehicle.
 ##
 ## Engine: loops made at seven engine speeds, on and off the throttle, crossfaded and
@@ -14,15 +14,13 @@ extends Node3D
 ## ground under each wheel, slab joints knocking on concrete roads, squeal, scrub or
 ## hiss when the tyres slide, and ice cracking now and then.
 ## Body: wind and a whistling seal at speed, rattles on rough ground, suspension knocks,
-## the frame creaking as the body leans, heavy knocks on hard landings.
+## heavy knocks on hard landings.
 ## Cab: the air recycler, the transponder's occasional static, a chime on low fuel.
 ## Machines: the arm's servos and claw, the airlock, the drone's rotors, the fuel pump.
 ## The world outside (WorldAmbience) is a child of this node.
 
 enum EngineState { RUNNING, STARTING, STOPPED }
 
-const CAB_SPOTS := [Vector3(-0.8, 2.0, 0.6), Vector3(0.8, 2.0, 0.6), Vector3(0.0, 2.6, 0.2),
-	Vector3(-0.9, 1.4, 1.4), Vector3(0.9, 1.4, 1.4), Vector3(0.0, 1.8, -0.8)]
 const AIRLOCK_SPOT := Vector3(0.0, 1.8, -2.0)
 
 var tuning: AudioTuning
@@ -66,7 +64,6 @@ var _load_history := 0.0
 var _joint_travel := 0.0
 var _rear_joint_in := -1.0
 var _ice_timer := 0.0
-var _creak_cool := 0.0
 var _last_lean := Vector3.ZERO
 var _last_lengths := {}
 var _clunk_cool := {}
@@ -475,13 +472,6 @@ func _update_body(delta: float) -> void:
 	var rough := clampf(_rover.surface_rumble * 4.0, 0.0, 1.0) * clampf(speed / 6.0, 0.0, 1.0)
 	levels.rattle = lerpf(levels.rattle, clampf(rough + lean_rate * 0.02, 0.0, 1.0), t)
 	_set_loop("rattle", levels.rattle, tuning.rattle_db, 0.95 + 0.1 * _noise.get_noise_1d(_time * 0.5 + 9.0))
-	# The frame creaks as the body twists: on rough ground, and when it rolls and pitches.
-	_creak_cool -= delta
-	var chance := (clampf((lean_rate - 3.0) / 10.0, 0.0, 1.0) * 1.2 + rough * 0.6) * delta
-	if _creak_cool <= 0.0 and _rng.randf() < chance:
-		_creak_cool = _rng.randf_range(0.8, 2.5)
-		var spot: Vector3 = CAB_SPOTS[_rng.randi() % CAB_SPOTS.size()]
-		_shot_3d(_take("vehicle/creak"), tuning.creak_db + _rng.randf_range(-6.0, 0.0), spot, _rng.randf_range(0.85, 1.15))
 
 
 func _update_cab(delta: float) -> void:
