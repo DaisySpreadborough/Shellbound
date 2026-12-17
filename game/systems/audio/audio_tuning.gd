@@ -51,7 +51,6 @@ extends Resource
 @export_range(-40.0, 12.0, 0.5) var clunk_db := -12.0
 ## Suspension speed (m/s at one wheel) that knocks.
 @export_range(0.2, 10.0, 0.1) var clunk_threshold := 1.4
-@export_range(-40.0, 12.0, 0.5) var creak_db := -20.0
 @export_range(-40.0, 12.0, 0.5) var rattle_db := -18.0
 
 @export_group("Cab")

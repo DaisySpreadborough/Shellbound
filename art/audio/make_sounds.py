@@ -80,8 +80,6 @@ def vehicle():
     write("vehicle", "wind_hull", s.wind_hull(), loop=True)
     write("vehicle", "wind_whistle", s.wind_whistle(), loop=True)
     write("vehicle", "rattle", s.rattle(), loop=True)
-    for i in range(5):
-        write("vehicle", f"creak_{i + 1}", s.creak(500 + i))
     for i in range(4):
         write("vehicle", f"clunk_{i + 1}", s.clunk(520 + i))
     for i in range(3):

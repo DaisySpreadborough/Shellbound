@@ -211,7 +211,7 @@ def wind_whistle(seconds=6.0, seed=42):
 
 
 # ---------------------------------------------------------------------------------------
-# The body: bumps, rattles, creaks, knocks
+# The body: bumps, rattles, knocks
 # ---------------------------------------------------------------------------------------
 
 def rattle(seconds=4.0, seed=51):
@@ -242,7 +242,7 @@ def rattle(seconds=4.0, seed=51):
 
 @njit(cache=True)
 def _stick_slip(n, rate, seed):
-    """Friction creak: the joint sticks, strain builds, it slips with a tick. The slip
+    """Stick-slip friction (the shell's groans): the joint sticks, strain builds, it slips with a tick. The slip
     rate follows `rate` (Hz per sample)."""
     np.random.seed(seed)
     out = np.zeros(n)
@@ -253,23 +253,6 @@ def _stick_slip(n, rate, seed):
             acc -= 1.0
             out[i] = 0.6 + 0.4 * np.random.random()
     return out
-
-
-def creak(seed, seconds=None):
-    """The chassis or the cab mounts creaking as the body twists: stick-slip friction
-    through the ringing of the frame."""
-    r = d.rng(seed)
-    secs = seconds or r.uniform(0.5, 1.2)
-    n = _len(secs)
-    t = np.arange(n) / SR
-    base = r.uniform(25, 70)
-    glide = r.uniform(0.5, 1.8)
-    rate = base * (1 + (glide - 1) * t / secs) * (1 + 0.15 * d.smooth_random(r, n, 8))
-    ex = _stick_slip(n, rate, seed)
-    modes = r.uniform([180, 420, 900, 1700], [300, 700, 1300, 2600])
-    y = sum(d.resonator(ex, f, q) * a for f, q, a in zip(modes, [18, 25, 30, 35], [1, 0.8, 0.5, 0.3]))
-    env = np.sin(np.pi * np.clip(t / secs, 0, 1)) ** 0.7
-    return _norm(through_hull(y * env, 0.35))
 
 
 def clunk(seed):
@@ -413,7 +396,7 @@ def arm_clunk(seed):
 
 def airlock(opening: bool, seed=91):
     """The rear airlock: latches thrown, pressure equalising with a long hiss, the door's
-    motor and hinge, and the heavy seat of the seal."""
+    motor, and the heavy seat of the seal."""
     r = d.rng(seed + int(opening))
     secs = 3.2
     n = _len(secs)
@@ -434,16 +417,13 @@ def airlock(opening: bool, seed=91):
     mf = 180 + 30 * np.sin(np.pi * mt / mt[-1])
     mph = np.cumsum(2 * np.pi * mf / SR)
     motor = (np.sin(mph) + 0.4 * np.sin(2 * mph) + 0.2 * d.bandpass(d.white(r, motor_n), 500, 2000)) * np.sin(np.pi * mt / mt[-1]) ** 0.5
-    hinge = creak(seed + 5, 1.3)
     if opening:
         put(0.0, latch * 0.8)
         put(0.15, hiss * 0.7)
         put(0.6, motor * 0.25)
-        put(0.65, hinge * 0.3)
         put(2.1, latch * 0.4)
     else:
         put(0.0, motor * 0.25)
-        put(0.05, hinge * 0.3)
         thud = np.sin(2 * np.pi * 52 * np.arange(_len(0.5)) / SR) * np.exp(-np.arange(_len(0.5)) / (0.09 * SR))
         put(1.45, thud * 0.9)
         put(1.5, latch)

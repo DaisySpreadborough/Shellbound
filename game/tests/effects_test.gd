@@ -58,7 +58,7 @@ func _sound_checks() -> void:
 	_check(start != null and start.get_length() > SoundBank.START_IDLE_AT, "the start clip runs past the idle hand-over")
 	_check(SoundBank.loop("engine/turbo").loop and not SoundBank.get_sound("engine/turbo").loop,
 		"looping a sound doesn't change the one-shot copy")
-	for prefix in ["vehicle/creak", "vehicle/clunk", "vehicle/impact_heavy", "vehicle/road_joint",
+	for prefix in ["vehicle/clunk", "vehicle/impact_heavy", "vehicle/road_joint",
 			"engine/shift", "world/groan", "world/boom", "world/howl", "world/clank", "world/machine",
 			"world/ice_crack", "cabin/transponder", "machines/arm_clunk"]:
 		_check(SoundBank.takes(prefix).size() >= 2, "%s has several takes (%d)" % [prefix, SoundBank.takes(prefix).size()])
