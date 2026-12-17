@@ -220,7 +220,8 @@ func _update_upkeep() -> void:
 			_supplies.text = "FOOD %d · %s   KITS %d   ·   Tab arm · V drone" % [
 				_cargo.rations, "fed" if _cargo.fed else "hungry", _cargo.repair_kits]
 	if _drone_label and _drone:
-		_drone_label.visible = _drone.flying
+		# The drone feed draws its own REC, battery and landing hint.
+		_drone_label.visible = _drone.flying and _drone.feed == null
 		if _drone.flying:
 			_drone_label.text = "DRONE  %d s  (V to land)" % ceili(_drone.time_left)
 

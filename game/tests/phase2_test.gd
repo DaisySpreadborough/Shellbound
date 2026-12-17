@@ -220,10 +220,14 @@ func _check_drone() -> void:
 	_check(absf(litres - fuel.litres - drone.tuning.fuel_cost_l) < 0.05, "a drone flight costs %.1f L" % drone.tuning.fuel_cost_l)
 	await _process_frames(90)
 	_check(drone.global_position.y > rover.global_position.y + 5.0, "the drone climbs above the rover")
+	var pitch := rad_to_deg(-drone.global_basis.z.angle_to(Vector3(drone.global_basis.z.x, 0.0, drone.global_basis.z.z)))
+	_check(absf(pitch) < 30.0, "the drone looks out at a shallow angle (%.0f° down)" % absf(pitch))
+	_check(drone.feed.visible and drone.feed.timecode() != "00:00:00:00", "the drone view shows the camcorder feed (%s)" % drone.feed.timecode())
 	var t0 := Time.get_ticks_msec()
 	while drone.flying and Time.get_ticks_msec() - t0 < 30000:
 		await process_frame
 	_check(not drone.flying and rover.get_node("CabinCamera").current, "the drone lands after its flight and the cabin view returns")
+	_check(not drone.feed.visible, "the camcorder feed goes away with the drone")
 	fuel.set_level(0.5)
 	_press(&"drone")
 	await process_frame
