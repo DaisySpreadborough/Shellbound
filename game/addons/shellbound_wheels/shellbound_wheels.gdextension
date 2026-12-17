@@ -7,6 +7,8 @@ reloadable = false
 [libraries]
 
 ; Only debug builds are shipped for now: they cover the editor and debug exports.
-; A release export runs without force feedback (wheel input still works). See native/README.md.
+; Release exports load the same debug-built library, so force feedback works in shipped builds too.
 windows.debug.x86_64 = "res://addons/shellbound_wheels/bin/libshellbound_wheels.windows.template_debug.x86_64.dll"
 linux.debug.x86_64 = "res://addons/shellbound_wheels/bin/libshellbound_wheels.linux.template_debug.x86_64.so"
+windows.release.x86_64 = "res://addons/shellbound_wheels/bin/libshellbound_wheels.windows.template_debug.x86_64.dll"
+linux.release.x86_64 = "res://addons/shellbound_wheels/bin/libshellbound_wheels.linux.template_debug.x86_64.so"
