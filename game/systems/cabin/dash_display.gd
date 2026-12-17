@@ -6,7 +6,8 @@ extends Control
 ##
 ## DRIVER     fuel bar, litres and range, speed, drive mode
 ## CENTRE     what the tires are on, grip and slip, the next stop and where it is
-## CONDITION  a top-down rover coloured by tire / chassis / engine health, supplies
+## CONDITION  a top-down rover coloured by tire / chassis / engine health, supplies, and on
+##            a run the flare in the rack and the salvage carried
 
 enum Kind { DRIVER, CENTRE, CONDITION }
 
@@ -178,6 +179,10 @@ func _draw_condition() -> void:
 		_text(Vector2(420, y), "%d%%" % roundi(h * 100.0), 28, _health_col(h), HORIZONTAL_ALIGNMENT_RIGHT, 110)
 		draw_rect(Rect2(290, y + 10, 240, 6), Color(LAVENDER, 0.15))
 		draw_rect(Rect2(290, y + 10, 240 * h, 6), _health_col(h))
+	if data.has("flares"):
+		var ready: bool = data.flares > 0
+		_text(Vector2(290, 60), "FLARE %s" % ("READY" if ready else "NONE"), 22, RED if ready else Color(LAVENDER, 0.45))
+		_text(Vector2(430, 60), "SALV %d" % data.get("salvage", 0), 22, Color(CYAN, 0.8), HORIZONTAL_ALIGNMENT_RIGHT, 100)
 	if data.has("rations"):
 		var fed := "" if data.get("fed", true) else "  HUNGRY"
 		_text(Vector2(290, 282), "FOOD %d   KITS %d%s" % [data.rations, data.get("kits", 0), fed], 22,

@@ -243,6 +243,9 @@ static func _convoy_on(plan: RegionPlan, ri: int, rng: RandomNumberGenerator) ->
 		for d in plan.depots:
 			if (d.pos as Vector2).distance_to(pos) < 40.0:
 				return false
+		for c in plan.caches:
+			if (c.pos as Vector2).distance_to(pos) < 40.0:
+				return false
 		for s in plan.shelters:
 			if (s.pos as Vector2).distance_to(pos) < t.pad_radius_m + 40.0:
 				return false

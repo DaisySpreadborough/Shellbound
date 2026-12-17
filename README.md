@@ -51,6 +51,7 @@ steer. If the rover rolls over, press T
 | Restart | R | Start |
 | Jump to next test spot | F2 | Back |
 | Right a rolled rover | T | Y (north button) |
+| Fire the flare (the roof crane carries the rover back to the last shelter) | L | D-pad down |
 | Wheel setup | F1 | |
 | Mute sound | M | |
 
@@ -103,6 +104,15 @@ godot --headless --path game --script res://tests/effects_test.gd
 This checks the placeholder sound and effects: the generated loops, engine revs and gear
 shifts, road noise, wind, tyre squeal, dust, the thud and camera jolt on a hard landing,
 and that pause holds the sound and M mutes it.
+
+```
+godot --headless --path game --script res://tests/run_test.gd
+```
+
+This checks the run loop on a generated region: salvage caches in the plan, the run kit
+(one flare, the 45 L tank), salvage that stays taken, buying a bigger tank at a shelter,
+the flare and the roof crane carrying the rover back to the last shelter, and running dry
+with no flare (the cold, the drone marking the nearest depot, the end, a new seed next).
 
 ```
 godot --headless --path game --script res://tests/handling_test.gd

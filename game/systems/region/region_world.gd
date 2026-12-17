@@ -51,6 +51,7 @@ var _done: Array = []
 var _mutex := Mutex.new()
 var _shelters := {}  # shelter index -> Shelter
 var _depots := {}  # depot index -> FuelDepot
+var _caches := {}  # cache index -> SalvageCache
 var _towers := {}  # tower index -> TowerSite
 var _halls := {}  # hall index -> IndustrialHall
 var _convoys := {}  # convoy truck index -> ConvoyWreck
@@ -789,6 +790,15 @@ func _update_props(here: Vector2) -> void:
 		elif d > keep and _convoys.has(i):
 			_drop(_convoys[i])
 			_convoys.erase(i)
+	# Caches are small: they stream in much closer.
+	var cache_m := minf(t.props_m, 1500.0)
+	for i in plan.caches.size():
+		var d := here.distance_to(plan.caches[i].pos)
+		if d < cache_m and not _caches.has(i):
+			_spawn_cache(i)
+		elif d > cache_m + 400.0 and _caches.has(i):
+			_drop(_caches[i])
+			_caches.erase(i)
 	for i in plan.halls.size():
 		var h: Dictionary = plan.halls[i]
 		var q := RegionPlan.hall_local(h, here)
@@ -883,6 +893,22 @@ func _spawn_convoy(i: int) -> void:
 
 func convoy_count() -> int:
 	return _convoys.size()
+
+
+func _spawn_cache(i: int) -> void:
+	var c: Dictionary = plan.caches[i]
+	var node := SalvageCache.new()
+	node.name = "Cache_%d" % i
+	node.record = c
+	node.rotation.y = float(hash([plan.seed_int, i, "cache"]) % 3600) * TAU / 3600.0
+	node.position = map_to_world(c.pos, c.height)
+	_add_prop(node, c.pos, c.height)
+	_caches[i] = node
+
+
+## The streamed-in node for cache i, or null.
+func cache_node(index: int) -> SalvageCache:
+	return _caches.get(index)
 
 
 ## Halls bend with the planet in their shaders (they're too long to sink as one piece),

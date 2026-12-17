@@ -5,7 +5,8 @@ extends Control
 ## `chart_radius_m` of every shelter visited is charted; depots show once the rover has
 ## been near them. Each tower carries its mark, and shelters visited show the marks on
 ## the crates outside them (TowerClues). Remote depots, out between the roads, are marked from the start (the
-## reason to leave the road): a ringed fuel drop, with its litres once visited. The seed is printed in the corner so it can be shared. Mouse wheel
+## reason to leave the road): a ringed fuel drop, with its litres once visited. Salvage
+## caches show once seen, and a red cross marks each place the roof crane came down. The seed is printed in the corner so it can be shared. Mouse wheel
 ## zooms around the rover.
 
 const ROAD_COLOR := Color("b98cff")
@@ -17,10 +18,16 @@ const DRY_COLOR := Color("ff7a59")
 const TOWER_COLOR := Color("e6e0ee")
 const ROVER_COLOR := Color("ffffff")
 const REMOTE_COLOR := Color("5ff0ff")
+const CACHE_COLOR := Color("e8e2d0")
+const LOST_COLOR := Color("ff4a3d")
 
 var world: RegionWorld
 ## Depot indices seen up close this run.
 var seen_depots := {}
+## Salvage cache indices seen up close this run.
+var seen_caches := {}
+## Where the roof crane picked the rover up this run.
+var rescues: Array[Vector2] = []
 ## Debug: mark the true tower.
 var reveal_true_tower := false
 var chart_radius_m := 9000.0
@@ -146,6 +153,20 @@ func _draw() -> void:
 		draw_polyline(PackedVector2Array([p + Vector2(0, -6), p + Vector2(6, 0), p + Vector2(0, 6), p + Vector2(-6, 0), p + Vector2(0, -6)]), col, 2.0)
 		if zoom >= 3.0:
 			draw_string(font, p + Vector2(8, 4), "%d L" % roundi(d.stock), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+	# Salvage caches seen: a small crate mark, hollow once emptied.
+	for i: int in seen_caches:
+		var c: Dictionary = plan.caches[i]
+		var p := to_chart(c.pos)
+		var full := false
+		for crate: Dictionary in c.crates:
+			full = full or crate.amount > 0.0
+		var col := CACHE_COLOR if full else Color(CACHE_COLOR, 0.35)
+		draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), col, full)
+	# Where the crane picked the rover up.
+	for r in rescues:
+		var p := to_chart(r)
+		draw_line(p + Vector2(-5, -5), p + Vector2(5, 5), LOST_COLOR, 2.0)
+		draw_line(p + Vector2(-5, 5), p + Vector2(5, -5), LOST_COLOR, 2.0)
 	# Shelters.
 	var visited := world.visited_shelters()
 	for i in plan.shelters.size():
@@ -191,14 +212,17 @@ func _draw() -> void:
 	var y := size.y - 18.0
 	draw_line(Vector2(size.x - 20 - bar_m * _scale, y), Vector2(size.x - 20, y), Color(1, 1, 1, 0.7), 2.0)
 	draw_string(font, Vector2(size.x - 20 - bar_m * _scale, y - 6), "%d km" % roundi(bar_m / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.7))
-	y = size.y - 109.0
-	draw_rect(Rect2(6, y - 14.0, 196, 112), Color(0.06, 0.045, 0.08, 0.9))
+	y = size.y - 126.0
+	draw_rect(Rect2(6, y - 14.0, 196, 129), Color(0.06, 0.045, 0.08, 0.9))
 	for item in [["road", ROAD_COLOR], ["freezer (ice)", ICE_COLOR], ["oven (heat)", HEAT_COLOR], ["fuel depot", DEPOT_COLOR], ["dry depot", DRY_COLOR]]:
 		draw_line(Vector2(14, y), Vector2(34, y), item[1], 4.0)
 		draw_string(font, Vector2(42, y + 5), item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.7))
 		y += 17.0
 	_draw_drop(Vector2(24, y - 1), 6.0, REMOTE_COLOR, true)
 	draw_string(font, Vector2(42, y + 5), "remote fuel (off road)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.7))
+	y += 17.0
+	draw_rect(Rect2(20, y - 5, 8, 8), CACHE_COLOR)
+	draw_string(font, Vector2(42, y + 5), "salvage", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.7))
 	draw_string(font, Vector2(size.x - 30, 26), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.7))
 	draw_line(Vector2(size.x - 25, 32), Vector2(size.x - 25, 52), Color(1, 1, 1, 0.7), 2.0)
 

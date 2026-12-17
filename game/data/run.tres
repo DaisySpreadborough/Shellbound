@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="RunTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/run/run_tuning.gd" id="1_run"]
+
+[resource]
+script = ExtResource("1_run")
+tank_tiers_l = Array[float]([45.0, 70.0, 100.0, 140.0])
+tank_costs = Array[int]([0, 4, 8, 12])
+start_flares = 1
+max_flares = 1
+crane_delay_s = 5.0
+crane_descend_s = 12.0
+crane_grab_s = 2.0
+crane_lift_s = 8.0
+crane_start_height_m = 900.0
+stranded_after_s = 3.0
+succumb_s = 75.0
+drone_from = 0.4
+drone_height_m = 700.0
+cabin_start_c = 18.0
+cabin_end_c = -45.0
+air_start_pct = 20.9
+air_end_pct = 9.0

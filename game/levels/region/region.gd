@@ -1,9 +1,10 @@
 extends Node3D
 ## A generated region (the procedural map prototype): one seed builds at least four
 ## towers about 31 km apart (only one has the way up), shelters that thin out toward
-## the towers, a road network between them and fuel depots that never refill. The run
-## starts parked in the start shelter with the stock 45 L tank. Driving into the true
-## tower's open ramp wins.
+## the towers, a road network between them, fuel depots that never refill and salvage
+## caches. The run starts parked in the start shelter with the stock 45 L tank and one
+## flare (RunLoop: flare and roof crane, running dry, tank upgrades, permadeath). Driving
+## into the true tower's open ramp wins. Dying starts a new run on a new seed.
 ##
 ## Seeds: F6 shows this run's seed and starts another (typed, or random; full or quarter
 ## scale). From the command line: `-- --seed=KT4-MZ8 --test-scale`.
@@ -17,8 +18,6 @@ static var _read_command_line := false
 @export var tuning: RegionTuning
 ## The quarter-scale map for quick iteration (F6, or --test-scale).
 @export var test_tuning: RegionTuning
-## The stock tank (the upgrades are 70, 100 and 140 L).
-@export_range(10.0, 200.0, 1.0, "suffix:L") var tank_l := 45.0
 
 @onready var world: RegionWorld = $World
 @onready var rover: Rover = $Rover
@@ -26,6 +25,7 @@ static var _read_command_line := false
 @onready var hud: Hud = $Hud
 @onready var screen: ShelterScreen = $ShelterScreen
 @onready var seed_panel: SeedPanel = $SeedPanel
+@onready var run: RunLoop = $RunLoop
 
 var plan: RegionPlan
 var chart: RegionChart
@@ -51,16 +51,13 @@ func _ready() -> void:
 	world.setup(plan, start.pos, rover, sky, flow)
 	world.build_around(start.pos)
 
-	# The stock tank, full.
-	var fuel := rover.get_node("FuelTank") as FuelTank
-	fuel.tuning = fuel.tuning.duplicate()
-	fuel.tuning.capacity_l = tank_l
-	fuel.tuning.start_l = tank_l
-	fuel.reset()
-
 	chart = RegionChart.new()
 	chart.world = world
 	chart.chart_radius_m = t.s(t.open_spacing_m) * 2.5
+
+	# The run: the stock tank (full), one flare, no salvage; running dry; permadeath.
+	run.setup(rover, flow, hud, world, plan, chart)
+	run.died.connect(func(): next_seed = "")
 	screen.use_map(chart)
 	seed_panel.plan = plan
 	seed_panel.chart = chart
@@ -93,6 +90,9 @@ func _process(delta: float) -> void:
 	for i in plan.depots.size():
 		if not chart.seen_depots.has(i) and here.distance_to(plan.depots[i].pos) < 400.0:
 			chart.seen_depots[i] = true
+	for i in plan.caches.size():
+		if not chart.seen_caches.has(i) and here.distance_to(plan.caches[i].pos) < 250.0:
+			chart.seen_caches[i] = true
 
 
 ## `-- --seed=ABC-DEF --test-scale` on the command line, read once per launch.
