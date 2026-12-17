@@ -44,7 +44,7 @@ func _run() -> void:
 	rover.input_override = func() -> Dictionary:
 		return {accelerate = 0.12, reverse = 0.0, steer = 0.0, handbrake = false}
 	if "route" in views:
-		hud.show_prompt("ROUTE SET · SHELTER 12\nFollow the arrow on the display. Robot arm: Tab · Drone: V.", 30.0)
+		hud.show_prompt("ROUTE SET · SHELTER 12\nFollow the arrow on the centre screen. Robot arm: Tab · Drone: V.", 30.0)
 		await _view(out_dir, "hud_route", cam, rest, 0.0, 0.0)
 	if "caution" in views:
 		hud.show_prompt("ICE DETECTED\nLonger braking distances. Steer into a slide to recover.", 30.0, Hud.Level.CAUTION)
@@ -66,7 +66,7 @@ func _run() -> void:
 		await _view(out_dir, "hud_warning", cam, rest, 0.0, 0.0)
 		hud.set_status("")
 	if "glance" in views:
-		hud.show_prompt("ROUTE SET · SHELTER 12\nFollow the arrow on the display.", 30.0)
+		hud.show_prompt("ROUTE SET · SHELTER 12\nFollow the arrow on the centre screen.", 30.0)
 		await _view(out_dir, "hud_glance_right", cam, rest, -45.0, -4.0)
 	if "flat" in views:
 		var img := hud.head_up_viewport().get_texture().get_image()
