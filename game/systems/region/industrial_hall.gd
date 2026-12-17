@@ -18,6 +18,8 @@ const RIB_EVERY := 40.0
 const TRUSS_EVERY := 60.0
 const LIGHT_EVERY := 130.0
 const MAX_LIGHTS := 14
+const ATMOSPHERE := preload("res://data/atmosphere.tres")
+const HALL_AIR := preload("res://systems/atmosphere/hall_air.gdshader")
 
 var plan: RegionPlan
 var index := 0
@@ -53,6 +55,7 @@ func _ready() -> void:
 	else:
 		_build_oven()
 	_build_lights()
+	_build_air()
 	for look: String in _multi:
 		_flush(look)
 
@@ -309,8 +312,30 @@ func _build_lights() -> void:
 		light.omni_range = 140.0
 		light.omni_attenuation = 0.8
 		light.shadow_enabled = false
+		# The lamps glow through the hall's mist or haze.
+		light.light_volumetric_fog_energy = 2.5 if _freezer else 1.5
 		light.position = lv(q.x, 36.0, q.y)
 		add_child(light)
+
+
+## The air that fills the hall (volumetric fog, so off on Low quality): cold mist rolling
+## over a freezer's ice, hot glowing haze rising in an oven. See hall_air.gdshader.
+func _build_air() -> void:
+	var t: AtmosphereTuning = ATMOSPHERE
+	var air := FogVolume.new()
+	air.name = "Air"
+	air.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
+	air.size = Vector3(_half.x * 2.0, _height, _half.y * 2.0)
+	air.position = lv(0.0, _height * 0.5, 0.0)
+	var m := ShaderMaterial.new()
+	m.shader = HALL_AIR
+	m.set_shader_parameter(&"oven", not _freezer)
+	m.set_shader_parameter(&"density", t.freezer_density if _freezer else t.oven_density)
+	m.set_shader_parameter(&"albedo", t.freezer_mist if _freezer else t.oven_haze)
+	m.set_shader_parameter(&"glow", t.oven_glow)
+	m.set_shader_parameter(&"glow_energy", 0.0 if _freezer else t.oven_glow_energy)
+	air.material = m
+	add_child(air)
 
 
 # Helpers -----------------------------------------------------------------------------

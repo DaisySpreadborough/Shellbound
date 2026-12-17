@@ -63,6 +63,8 @@ func apply(env: Environment, light: DirectionalLight3D, viewport: Viewport) -> v
 	env.ssao_enabled = p.ssao
 	env.sdfgi_enabled = p.sdfgi
 	env.glow_enabled = p.glow
+	if env.sky and env.sky.sky_material is ShaderMaterial:
+		(env.sky.sky_material as ShaderMaterial).set_shader_parameter(&"shaft_samples", p.light_shafts)
 	if light:
 		light.directional_shadow_max_distance = p.shadow_distance
 	if viewport:

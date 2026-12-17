@@ -5,6 +5,7 @@
 [resource]
 script = ExtResource("1")
 display_name = "Low"
+light_shafts = 0
 volumetric_fog = false
 fog_grid = 64
 ssr = false

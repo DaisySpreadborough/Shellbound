@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=20 format=3]
 
 [ext_resource type="Script" path="res://levels/region/region.gd" id="1_region"]
 [ext_resource type="PackedScene" path="res://systems/vehicle/rover.tscn" id="3_rover"]
@@ -13,9 +13,12 @@
 [ext_resource type="Script" path="res://systems/region/seed_panel.gd" id="12_seed"]
 [ext_resource type="Script" path="res://systems/run/run_loop.gd" id="13_run"]
 [ext_resource type="Resource" path="res://data/run.tres" id="14_run_tuning"]
+[ext_resource type="Script" path="res://systems/atmosphere/atmosphere.gd" id="15_atmos"]
+[ext_resource type="Resource" path="res://data/atmosphere.tres" id="16_atmos_tuning"]
 
 [sub_resource type="ShaderMaterial" id="Sky_mat"]
 shader = ExtResource("9_sky")
+shader_parameter/sky_energy = 0.85
 
 [sub_resource type="Sky" id="Sky"]
 sky_material = SubResource("Sky_mat")
@@ -25,10 +28,10 @@ radiance_size = 2
 background_mode = 2
 sky = SubResource("Sky")
 ambient_light_source = 3
-ambient_light_sky_contribution = 0.85
+ambient_light_sky_contribution = 0.7
 reflected_light_source = 2
 tonemap_mode = 4
-tonemap_exposure = 1.05
+tonemap_exposure = 0.95
 tonemap_white = 8.0
 ssr_enabled = true
 ssr_max_steps = 64
@@ -84,7 +87,7 @@ environment = SubResource("Env")
 transform = Transform3D(0.768221, -0.589294, 0.250138, 0, 0.390727, 0.920506, -0.640184, -0.707153, 0.300165, 0, 60, 0)
 light_color = Color(1, 0.9, 0.76, 1)
 light_energy = 0.9
-light_volumetric_fog_energy = 0.5
+light_volumetric_fog_energy = 1.1
 shadow_enabled = true
 shadow_blur = 3.0
 directional_shadow_max_distance = 300.0
@@ -114,6 +117,13 @@ other_level = "res://levels/route/route.tscn"
 [node name="RunLoop" type="Node" parent="."]
 script = ExtResource("13_run")
 tuning = ExtResource("14_run_tuning")
+
+[node name="Atmosphere" type="Node3D" parent="." node_paths=PackedStringArray("world", "rover", "run_loop")]
+script = ExtResource("15_atmos")
+tuning = ExtResource("16_atmos_tuning")
+world = NodePath("../World")
+rover = NodePath("../Rover")
+run_loop = NodePath("../RunLoop")
 
 [node name="SeedPanel" type="CanvasLayer" parent="."]
 script = ExtResource("12_seed")

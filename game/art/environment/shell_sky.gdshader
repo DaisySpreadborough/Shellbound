@@ -60,6 +60,17 @@ uniform vec2 clue_tower = vec2(0.0);
 // Share of the other lamps still burning.
 uniform float lamp_alive : hint_range(0.0, 1.0) = 1.0;
 
+group_uniforms light_shafts;
+// Light from every roof lamp falls through the haze as a pale shaft that widens and
+// fades on its way down. 0 samples turns them off (the Low quality preset).
+uniform int shaft_samples : hint_range(0, 8) = 5;
+uniform float shaft_energy = 2.0;
+// Half-width of a shaft where it leaves the lamp (m), and how much it widens per metre down.
+uniform float shaft_width = 45.0;
+uniform float shaft_spread = 0.06;
+// Metres below the roof over which a shaft fades out.
+uniform float shaft_length = 2400.0;
+
 group_uniforms tower;
 // World position of the tower's base; matches the 3D model.
 uniform vec3 tower_position = vec3(-1500.0, 0.0, 4300.0);
@@ -154,6 +165,101 @@ vec3 draw_trunk(vec3 col, vec3 dir, vec3 eye, vec2 base, float radius, bool with
 	return col;
 }
 
+// The roof lamp nearest a point on the roof plane: its position (xy) and whether it
+// still burns (z), the same layout the roof draws (spokes and rings round each tower;
+// the lamps on tower-to-tower links are left out). w is 0 where there is no lamp.
+vec4 nearest_lamp(vec2 q, vec2 towers[8], int count) {
+	int home = 0;
+	float d1 = 1e20;
+	for (int i = 0; i < count; i++) {
+		float d = distance(q, towers[i]);
+		if (d < d1) {
+			d1 = d;
+			home = i;
+		}
+	}
+	vec2 c = towers[home];
+	float turn = 0.0;
+	float best = 1e20;
+	for (int i = 0; i < count; i++) {
+		float d = distance(c, towers[i]);
+		if (i != home && d < best) {
+			best = d;
+			turn = atan(towers[i].y - c.y, towers[i].x - c.x);
+		}
+	}
+	vec2 rel = q - c;
+	float spoke_gap = TAU / spoke_count;
+	float spoke = round((atan(rel.y, rel.x) - turn) / spoke_gap);
+	float ring = max(round(length(rel) / ring_spacing), 1.0);
+	float r = ring * ring_spacing;
+	if (r < hub_radius * 1.6) {
+		return vec4(0.0);
+	}
+	float ang = spoke * spoke_gap + turn;
+	vec2 at = c + vec2(cos(ang), sin(ang)) * r;
+	float alive = 1.0;
+	if (clue_lamps) {
+		vec2 to_clue = clue_tower - c;
+		float clue_spoke = round((atan(to_clue.y, to_clue.x) - turn) / spoke_gap);
+		bool home_is_clue = length(to_clue) < 1.0;
+		bool on_line = abs(mod(spoke - clue_spoke + spoke_count * 0.5, spoke_count) - spoke_count * 0.5) < 0.5;
+		// The same hash the roof uses (its spoke there is unwrapped the same way).
+		alive = (home_is_clue || on_line) ? 1.0 : step(sb_hash(vec2(spoke, ring) + vec2(turn * 37.0, length(to_clue) * 0.0013)), lamp_alive);
+	}
+	return vec4(at, alive, 1.0);
+}
+
+// Light scattered toward the eye by the shafts under the lamps near this ray. Candidate
+// lamps are the nearest ones to points stepped back along the ray from where it meets
+// the roof, closer together than the lamps, so no lamp near the ray is missed; each
+// shaft is then measured where the ray passes closest to its axis. Shallow rays only
+// reach the tops of the shafts within those steps, and fade smoothly where they stop.
+float light_shafts(vec3 eye, vec3 dir, vec2 towers[8], int count) {
+	const float STEP = 450.0;  // m along the ground between candidate points
+	float total = 0.0;
+	vec2 seen[16];
+	int n_seen = 0;
+	vec2 dh = dir.xz;
+	float hl2 = max(dot(dh, dh), 1e-6);
+	float hl = sqrt(hl2);
+	float up = max(dir.y, 1e-4);
+	float t_roof = (roof_height - eye.y) / up;
+	int n = min(shaft_samples * 2, 16);
+	float reach = min(float(n) * STEP * up / hl, shaft_length * 2.5);
+	for (int k = 0; k < n; k++) {
+		float t_k = t_roof - (float(k) + 0.25) * STEP / hl;
+		if (t_k < 0.0) {
+			break;
+		}
+		vec4 lamp = nearest_lamp(eye.xz + dh * t_k, towers, count);
+		if (lamp.w < 0.5 || lamp.z < 0.5) {
+			continue;
+		}
+		bool dup = false;
+		for (int j = 0; j < n_seen; j++) {
+			dup = dup || distance(seen[j], lamp.xy) < 1.0;
+		}
+		if (dup) {
+			continue;
+		}
+		seen[n_seen] = lamp.xy;
+		n_seen++;
+		// Where the ray passes closest to the shaft's axis (no higher than the roof).
+		float t = clamp(dot(lamp.xy - eye.xz, dh) / hl2, 0.0, t_roof);
+		float d = distance(eye.xz + dh * t, lamp.xy);
+		float below = max(roof_height - (eye.y + dir.y * t), 0.0);
+		// Kept narrower than half the lamp spacing, so a lamp left out contributes nothing.
+		float w = min(shaft_width + below * shaft_spread, 240.0);
+		float core = exp(-(d * d) / (w * w));
+		float fade = exp(-below / shaft_length) * (1.0 - smoothstep(reach * 0.5, reach, below));
+		// Thicker air further off washes the shafts into the haze.
+		float air = exp(-t / (air_reach * 0.6));
+		total += core * fade * air * sqrt(shaft_width / w);
+	}
+	return total;
+}
+
 void sky() {
 	vec3 dir = EYEDIR;
 	float up = dir.y;
@@ -169,6 +275,7 @@ void sky() {
 	// How much haze lies between us and the roof in this direction.
 	float haze = 1.0 - smoothstep(0.0, haze_height, max(up, 0.0));
 	vec3 col = roof_color;
+	float shafts = 0.0;
 
 	if (up > 0.0 && !AT_CUBEMAP_PASS) {
 		// Where this ray meets the roof, and how many metres one pixel covers there.
@@ -288,12 +395,18 @@ void sky() {
 		// The air between us and the roof: far roof fades into the haze.
 		float along = (roof_height - POSITION.y) / max(up, 1e-4);
 		col = mix(col, haze_color, (1.0 - exp(-along / air_reach)) * 0.85);
+		// The lamps' light falling through the air below the roof, over the haze.
+		if (shaft_samples > 0) {
+			shafts = light_shafts(POSITION, dir, towers, count);
+		}
 	} else if (up > 0.0) {
 		// Radiance pass: the lamps' average light, so the scene's ambient feels lit from above.
 		col = mix(roof_color, lamp_color, 0.25);
 	}
 
 	col = mix(col, haze_color, haze);
+	// The shafts hang in the air in front of the haze.
+	col += lamp_color * shaft_energy * shafts;
 
 	// The tower's trunk, from the horizon up to the roof, then any other towers.
 	if (draw_trunks) {
