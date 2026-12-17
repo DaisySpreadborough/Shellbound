@@ -9,8 +9,8 @@ extends Control
 ##   top centre     vehicle messages: an icon, a headline and a detail line
 ##   top left       a standing status line (heater off, cabin temperature, air)
 ##   right          the robot arm's menu while it's open
-##   bottom         speed straight ahead of the driver (data.forward_x), with navigation
-##                  to the left and traction / fuel alerts to the right
+##   bottom         traction and low fuel alerts, straight ahead of the driver
+##                  (data.forward_x), only while there is something to warn about
 ##   left / right   the steering wheel's status; the soft-key legend (arm menu shut)
 
 enum Level { INFO, CAUTION, WARNING }
@@ -161,35 +161,13 @@ func _draw_arm() -> void:
 	_text(Vector2(x, y + rows * 44 + 32), arm.get("hint", ""), 24, DIM, HORIZONTAL_ALIGNMENT_LEFT, w)
 
 
-# --- speed, navigation, alerts -----------------------------------------------
+# --- alerts -------------------------------------------------------------------
+# Speed and the next stop stay on the dash screens (Daisy found them distracting on the
+# glass); only alerts that need attention show here, low and straight ahead.
 
 func _draw_cluster() -> void:
-	if not data.has("speed_kmh"):
-		return
-	# Speed sits straight ahead of the driver.
 	var cx: float = data.get("forward_x", SIZE.x / 2.0)
-	_text(Vector2(cx - 150, 432), str(data.speed_kmh), 140, CYAN, HORIZONTAL_ALIGNMENT_CENTER, 300)
-	_text(Vector2(cx - 150, 474), "km/h", 34, Color(CYAN, 0.7), HORIZONTAL_ALIGNMENT_CENTER, 300)
-	_draw_nav(Vector2(cx - 440, 330))
-	_draw_alerts(Vector2(cx + 170, 330))
-
-
-func _draw_nav(at: Vector2) -> void:
-	var stop: String = data.get("next_stop", "")
-	if stop == "":
-		return
-	var col := AMBER if data.get("range_short", false) else CYAN
-	# A chevron pointing at the stop, relative to the nose.
-	var c := at + Vector2(46, 60)
-	var a: float = data.get("next_stop_bearing", 0.0)
-	var d := Vector2(-sin(a), -cos(a))
-	var side := Vector2(-d.y, d.x)
-	var tip := c + d * 38.0
-	draw_colored_polygon(PackedVector2Array([tip, c - d * 22.0 + side * 28.0, c - d * 8.0, c - d * 22.0 - side * 28.0]), Color(col, 0.9))
-	_text(at + Vector2(106, 66), "%.1f km" % data.get("next_stop_km", 0.0), 50, col)
-	_text(at + Vector2(106, 108), stop.to_upper(), 30, Color(col, 0.8), HORIZONTAL_ALIGNMENT_LEFT, 240)
-	if data.get("range_short", false):
-		_text(at + Vector2(106, 144), "BEYOND RANGE", 26, AMBER)
+	_draw_alerts(Vector2(cx - 170, 330))
 
 
 func _draw_alerts(at: Vector2) -> void:

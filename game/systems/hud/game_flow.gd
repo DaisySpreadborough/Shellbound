@@ -237,7 +237,7 @@ func leave_shelter() -> void:
 	var next := _next_shelter(_shelter)
 	if hud and next:
 		hud.set_goal(next)
-		hud.show_prompt("ROUTE SET · %s\nFollow the arrow on the display. Robot arm: Tab · Drone: V." % next.label.to_upper(), 6.0)
+		hud.show_prompt("ROUTE SET · %s\nFollow the arrow on the centre screen. Robot arm: Tab · Drone: V." % next.label.to_upper(), 6.0)
 	_shelter = null
 
 

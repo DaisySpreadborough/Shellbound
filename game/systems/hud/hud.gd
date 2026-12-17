@@ -6,7 +6,7 @@ extends CanvasLayer
 ##
 ## From the driver's seat everything that isn't part of the car is drawn on the
 ## windscreen instead, as a head-up display (HeadUpDisplay, projected by RoverCabin):
-## messages, speed and navigation, traction and fuel alerts, the robot arm's menu, the
+## messages, traction and fuel alerts, the robot arm's menu, the
 ## soft-key legend, the wheel's status and any standing status line. The flat widgets
 ## stay for views from outside (the drone) and rovers without a cabin.
 ##
@@ -379,7 +379,10 @@ func _update_head_up(delta: float, dash: bool) -> void:
 	if not on:
 		return
 	var d := _cabin.screen_data()
-	d.erase("rations")  # the dash has supplies; the glass keeps to driving
+	# Speed, the next stop and supplies stay on the dash screens; the glass keeps to
+	# messages and alerts.
+	for k in ["rations", "speed_kmh", "next_stop", "next_stop_km", "next_stop_bearing"]:
+		d.erase(k)
 	if _prompt_left > 0.0:
 		var parts := _prompt_text.text.split("\n", true, 1)
 		d.message = {

@@ -74,7 +74,8 @@ func _run() -> void:
 	_check(msg.get("title", "") == "LOW FUEL" and msg.get("detail", "") == "Range about 3.0 km." and msg.get("level", -1) == Hud.Level.CAUTION,
 		"a message shows on the glass as headline and detail (%s)" % msg)
 	_check(not hud.get_node("%Prompt").visible, "the flat message box steps back")
-	_check(d.has("speed_kmh") and d.has("next_stop") and d.get("keys", "") != "", "speed, navigation and the key legend are on the glass")
+	_check(not d.has("speed_kmh") and not d.has("next_stop"), "speed and the next stop stay off the glass (dash only)")
+	_check(d.get("keys", "") != "", "the key legend is on the glass")
 	_check(d.get("status", {}).get("text", "") == "HEATING OFF", "status lines go on the glass")
 	var arm_state: Dictionary = d.get("arm", {})
 	_check(not arm_state.get("items", []).is_empty() and hud.arm_panel.modulate.a == 0.0, "the arm menu shows on the glass, the flat panel steps back")
