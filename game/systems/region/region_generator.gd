@@ -20,7 +20,8 @@ extends RefCounted
 
 const MAX_ATTEMPTS := 24
 const TOWER_LETTERS := "ABCDEFGH"
-## Rough economy used to size required depots (FuelTuning.nominal_m_per_l).
+## Rough economy used to size required depots and their stock. Kept at the old 100 m/L
+## after the 1.5x range bump, so seeds keep their maps and the longer range is a real gain.
 const METRES_PER_LITRE := 100.0
 const STOCK_TANK_L := 45.0
 
