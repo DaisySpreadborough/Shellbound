@@ -17,6 +17,9 @@ const SKY_FOG := preload("res://art/world/tower.gdshader")
 const TOWER_SCENE := "res://art/world/tower.glb"
 ## The tower clue props (art/blender/clue_props.py): names starting "Clue".
 const CLUE_SCENE := "res://art/world/clue_props.glb"
+## The roadside set dressing (art/blender/site_props.py): the work robots ("Walker") and
+## their sites' equipment ("Site").
+const SITE_SCENE := "res://art/world/site_props.glb"
 const GRIME := preload("res://art/rover/textures/surfaceimperfections003_color.jpg")
 
 ## Container paint colours, faded: rust red, ocean blue, sea green, grey, cream, the
@@ -33,6 +36,9 @@ const LOOKS := {
 	"w_paint": {surface = 0, tint = Color(1, 1, 1), instance_tint = true, wear = 0.22, metallic = 0.3, tex_size = 7.0,
 		streak_amount = 0.55, streak_length = 9.0},
 	"w_steel": {surface = 0, tint = Color(0.15, 0.15, 0.17), wear = 0.4, metallic = 0.5},
+	## The work robots' paint. Each robot asks for its own tint (mesh()'s `paint`).
+	"w_bot": {surface = 0, tint = Color(0.78, 0.5, 0.18), wear = 0.3, metallic = 0.35, tex_size = 2.0,
+		streak_amount = 0.35, streak_length = 2.5, dirt_height = 0.9},
 	"w_robot": {surface = 0, tint = Color(0.78, 0.56, 0.27), wear = 0.32, metallic = 0.35,
 		streak_amount = 0.45, streak_length = 20.0, dirt_height = 6.0},
 	"w_hazard": {surface = 2, base = "hazard", tex_size = 2.5, metallic = 0.2, normal_strength = 0.0},
@@ -121,9 +127,10 @@ static func material(look: String, extra := {}) -> ShaderMaterial:
 
 
 ## The named Blender object's mesh, dressed. `extra` goes to every look on it (e.g.
-## {bend = false}); obj_top/obj_bottom come from the mesh's own bounds.
-static func mesh(prop: String, extra := {}) -> Mesh:
-	var key := prop + str(extra)
+## {bend = false}); obj_top/obj_bottom come from the mesh's own bounds. `paint` overrides
+## settings of single looks: {"w_bot": {tint = ...}}.
+static func mesh(prop: String, extra := {}, paint := {}) -> Mesh:
+	var key := prop + str(extra) + str(paint)
 	if _meshes.has(key):
 		return _meshes[key]
 	var src := _source(prop)
@@ -136,7 +143,11 @@ static func mesh(prop: String, extra := {}) -> Mesh:
 		var look := slot.resource_name if slot else "w_steel"
 		if not LOOKS.has(look) and not TOWER_LOOKS.has(look):
 			look = "w_steel"
-		out.surface_set_material(i, material(look, bounds))
+		var settings := bounds
+		if paint.has(look):
+			settings = bounds.duplicate()
+			settings.merge(paint[look], true)
+		out.surface_set_material(i, material(look, settings))
 	_meshes[key] = out
 	return out
 
@@ -153,7 +164,13 @@ static func box(look: String, extra := {}) -> BoxMesh:
 
 
 static func _source(prop: String) -> Mesh:
-	var path := TOWER_SCENE if prop.begins_with("Tower") else (CLUE_SCENE if prop.begins_with("Clue") else SCENE)
+	var path := SCENE
+	if prop.begins_with("Tower"):
+		path = TOWER_SCENE
+	elif prop.begins_with("Clue"):
+		path = CLUE_SCENE
+	elif prop.begins_with("Walker") or prop.begins_with("Site"):
+		path = SITE_SCENE
 	if not _scenes.has(path):
 		_scenes[path] = (load(path) as PackedScene).instantiate()
 	var node: Node = (_scenes[path] as Node).find_child(prop, true, false)

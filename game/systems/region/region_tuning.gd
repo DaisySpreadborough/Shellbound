@@ -101,6 +101,23 @@ extends Resource
 @export_range(0.0, 1.0, 0.01) var robot_chance := 0.3
 @export_range(0.5, 30.0, 0.5, "suffix:m/s") var robot_speed_mps := 5.0
 
+@export_group("Work sites")
+## Roadside work sites (SiteDressing): equipment set down beside the road, with bipedal
+## work robots milling about it. Roads are tried every this many metres (roughly)...
+@export_range(40.0, 2000.0, 10.0, "suffix:m") var site_spacing_m := 220.0
+## ...and a site goes down at a try with this chance, on either side.
+@export_range(0.0, 1.0, 0.01) var site_chance := 0.75
+## Chance a shelter or depot has a site beside its pad.
+@export_range(0.0, 1.0, 0.01) var pad_site_chance := 0.7
+## Sites aren't put where the ground rises more than this across them.
+@export_range(0.5, 20.0, 0.5, "suffix:m") var site_max_relief_m := 4.0
+## Robots per site, and lone robots pacing the verges per chunk (up to).
+@export_range(0, 8) var site_walkers_min := 1
+@export_range(0, 8) var site_walkers_max := 4
+@export_range(0, 12) var verge_walkers_max := 3
+## Robots look round at the rover now and then when it is within this distance.
+@export_range(5.0, 300.0, 5.0, "suffix:m") var walker_look_m := 90.0
+
 @export_group("Depots")
 ## A link longer than this needs a depot along it (a bit under one stock tank's 4.5 km).
 @export_range(500.0, 30000.0, 100.0, "suffix:m") var depot_link_m := 3800.0
