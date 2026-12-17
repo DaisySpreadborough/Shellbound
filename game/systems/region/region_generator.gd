@@ -15,6 +15,7 @@ extends RefCounted
 ##   7. salvage  caches of scrap (with now and then a flare or some fuel) beside the roads,
 ##               out in the open, and a richer one at every tower's base. Drawn from a
 ##               random stream of their own, so they never move the passes above.
+##   8. clues    the environmental clues that point to the true tower (TowerClues)
 ## The same seed text gives the same plan on every machine.
 
 const MAX_ATTEMPTS := 24
@@ -36,6 +37,7 @@ static func generate(seed_text: String, tuning: RegionTuning) -> RegionPlan:
 		plan.attempts = attempt
 		var why := gen._build(plan)
 		if why.is_empty():
+			TowerClues.place(plan)
 			return plan
 		print_verbose("Region seed %s attempt %d rejected: %s" % [seed_text, attempt, why])
 	push_error("RegionGenerator: no valid map for seed %s" % seed_text)

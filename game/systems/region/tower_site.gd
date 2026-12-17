@@ -3,7 +3,9 @@ extends Node3D
 ## One tower in a generated region, close enough to need real geometry: the TowerModel,
 ## a collider round its foundation, and the ramp gate at the end of the road from its
 ## base shelter. Only the true tower's ramp is open: driving into it wins the run (a
-## GoalZone). The others are sealed. Nothing on the outside says which is which.
+## GoalZone). The others are sealed, or buried under fallen roof. From afar nothing says
+## which is which; up close the gate shows it (TowerClues): the tower's mark over the
+## lintel, lamps lit or dead, the cable trays ending at a junction cabinet on the true one.
 
 const AMBER := Color("f4a259")
 
@@ -17,6 +19,11 @@ var turn := 0.0
 var is_true := false
 ## Where the ramp gate stands, relative to the tower's base, and which way it faces out.
 var ramp_offset := Vector3.ZERO
+## The tower's TowerMarks symbol, "open" / "sealed" / "collapsed", and whether cable
+## trays run up the ramp road to it.
+var mark := 0
+var ramp_state := "sealed"
+var cabled := false
 ## The gate's GoalZone on the true tower (null on the others).
 var goal: GoalZone
 
@@ -70,6 +77,7 @@ func _build_gate() -> void:
 	sign.position = Vector3(0.0, 16.4, 0.0)
 	sign.rotation.y = PI  # readable from the road side
 	gate.add_child(sign)
+	_build_clues(gate, metal)
 	if is_true:
 		sign.text = "%s\nRAMP OPEN" % tower_name.to_upper()
 		goal = GoalZone.new()
@@ -100,3 +108,68 @@ func _build_gate() -> void:
 		bv.mesh = bm
 		bar.add_child(bv)
 		gate.add_child(bar)
+
+
+## The tower's mark on a board over the gate, the pylon lamps, and what blocks a false
+## ramp or powers the true one.
+func _build_clues(gate: Node3D, metal: Material) -> void:
+	var lit := ramp_state == "open"
+	var board := MeshInstance3D.new()
+	board.name = "MarkBoard"
+	var bm := BoxMesh.new()
+	bm.size = Vector3(7.0, 7.0, 0.5)
+	bm.material = metal
+	board.mesh = bm
+	board.position = Vector3(0.0, 22.5, 0.0)
+	gate.add_child(board)
+	var plate := TowerMarks.plate(mark, 6.0, AMBER if lit else Color(0.75, 0.7, 0.62), 2.0 if lit else 0.0)
+	plate.name = "Mark"
+	plate.position = Vector3(0.0, 22.5, -0.27)
+	plate.rotation.y = PI  # faces the road, like the sign
+	gate.add_child(plate)
+	for x: float in [-9.0, 9.0]:
+		var head := MeshInstance3D.new()
+		head.name = "Lamp"
+		var hm := BoxMesh.new()
+		hm.size = Vector3(1.4, 0.7, 1.0)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.9, 0.95, 1.0) if lit else Color(0.12, 0.11, 0.13)
+		if lit:
+			m.emission_enabled = true
+			m.emission = Color(0.8, 0.9, 1.0)
+			m.emission_energy_multiplier = 6.0
+		hm.material = m
+		head.mesh = hm
+		head.position = Vector3(x, 15.0, -1.2)
+		gate.add_child(head)
+		if lit:
+			var light := OmniLight3D.new()
+			light.light_color = Color(0.8, 0.9, 1.0)
+			light.light_energy = 3.0
+			light.omni_range = 40.0
+			light.position = Vector3(x, 14.0, -2.5)
+			gate.add_child(light)
+	if ramp_state == "collapsed":
+		var rubble := MeshInstance3D.new()
+		rubble.name = "Rubble"
+		rubble.mesh = PropLibrary.mesh("ClueRubble", {bend = false})
+		# Spilling forward through the gate, over the bar.
+		rubble.position = Vector3(0.0, 0.0, 9.0)
+		rubble.rotation.y = 0.4
+		rubble.scale = Vector3(1.4, 1.6, 1.4)
+		gate.add_child(rubble)
+		var body := StaticBody3D.new()
+		var shape := CylinderShape3D.new()
+		shape.radius = 12.0
+		shape.height = 10.0
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		col.position = Vector3(0.0, 5.0, 9.0)
+		body.add_child(col)
+		gate.add_child(body)
+	if cabled:
+		var box := MeshInstance3D.new()
+		box.name = "Junction"
+		box.mesh = PropLibrary.mesh("ClueJunction", {bend = false})
+		box.position = Vector3(5.6, 0.0, 1.8)
+		gate.add_child(box)

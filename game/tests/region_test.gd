@@ -2,7 +2,7 @@ extends SceneTree
 ## Headless checks for the procedural map prototype: the generator's rules (towers, one
 ## true tower, shelters thinning toward towers, a joined-up road graph with two ways into
 ## every tower, depots on every link longer than a tank, freezers and ovens over roads,
-## container yards clear of the roads), seeds (same seed, same map),
+## container yards clear of the roads), seeds (same seed, same map), the tower clues,
 ## roads on embankments, remote depots off the road, rail crossings and solid rails,
 ## then the streamed level: the rover starts in a shelter on the ground, drives a road,
 ## the floating origin shifts without a jolt, curvature is on, depots pump and stay
@@ -137,6 +137,92 @@ func _check_plan(plan: RegionPlan) -> void:
 	_check_embankments(plan)
 	_check_remote_depots(plan)
 	_check_crossings(plan)
+	_check_clues(plan)
+
+
+## The tower clues (TowerClues): marks, manifests, worn roads, cables, convoys, ramps.
+func _check_clues(plan: RegionPlan) -> void:
+	var truth := plan.true_tower
+	var marks := {}
+	for tw in plan.towers:
+		marks[tw.mark] = true
+	_check(marks.size() == plan.towers.size(), "every tower has its own mark")
+	var ramps_ok := true
+	for tw in plan.towers:
+		ramps_ok = ramps_ok and (tw.ramp_state == "open") == tw.is_true and tw.ramp_state in ["open", "sealed", "collapsed"]
+	_check(ramps_ok, "only the true tower's ramp is open; the rest are sealed or collapsed")
+	# Manifests always name the true tower and one other.
+	var manifests_ok := true
+	var partners := {}
+	var count := 0
+	for s in plan.shelters:
+		var m: Array = s.manifest
+		if m.is_empty():
+			continue
+		count += 1
+		manifests_ok = manifests_ok and m.size() == 2 and m.has(truth) and m[0] != m[1]
+		partners[m[0] if m[1] == truth else m[1]] = true
+	_check(manifests_ok, "every crate stack names the true tower and one other (%d stacks)" % count)
+	_check(partners.size() == plan.towers.size() - 1, "between them the stacks name every false tower (%d)" % partners.size())
+	var start_m: Array = plan.shelters[plan.start_shelter].manifest
+	_check(start_m.has(truth), "the start shelter has a crate stack")
+	var near := {}
+	for n in plan.neighbours(plan.start_shelter):
+		near[n] = true
+		for m in plan.neighbours(n):
+			near[m] = true
+	near.erase(plan.start_shelter)
+	var settles := false
+	for si: int in near:
+		var m: Array = plan.shelters[si].manifest
+		if not m.is_empty() and (m.filter(func(x): return x != truth) != start_m.filter(func(x): return x != truth)):
+			settles = true
+	_check(settles, "...and another within two links names a different second tower, which settles it")
+	var bases_ok := true
+	for ti in plan.towers.size():
+		var tw: Dictionary = plan.towers[ti]
+		if not tw.is_true:
+			var m: Array = plan.shelters[tw.base_shelter].manifest
+			bases_ok = bases_ok and m.has(truth) and not m.has(ti)
+	_check(bases_ok, "every false tower's base has a stack that rules that tower out")
+	# Worn roads join the start to the true tower's base.
+	var seen := {plan.start_shelter: true}
+	var stack: Array[int] = [plan.start_shelter]
+	while not stack.is_empty():
+		var si: int = stack.pop_back()
+		for ri: int in plan.shelters[si].links:
+			var r: Dictionary = plan.roads[ri]
+			if not r.worn or r.b < 0:
+				continue
+			var o: int = r.b if r.a == si else r.a
+			if not seen.has(o):
+				seen[o] = true
+				stack.append(o)
+	_check(seen.has(plan.towers[truth].base_shelter), "worn roads lead from the start to the true tower")
+	var worn := plan.roads.filter(func(r): return r.worn).size()
+	_check(worn < plan.roads.size() * 0.25, "...and only a few roads are worn (%d of %d)" % [worn, plan.roads.size()])
+	_check(plan.roads.all(func(r): return not r.cable or r.worn), "cable trays only run along worn roads")
+	_check(plan.roads.any(func(r): return r.b < 0 and r.tower == truth and r.cable), "...up to the true tower's gate")
+	_check(not plan.roads.any(func(r): return r.b < 0 and r.tower != truth and r.cable), "...and to no other tower's")
+	# Convoys face along their road toward the true tower.
+	_check(plan.convoys.size() >= 3, "abandoned convoys on the verges (%d trucks)" % plan.convoys.size())
+	var facing_ok := true
+	for cv in plan.convoys:
+		var r: Dictionary = plan.roads[cv.road]
+		var pts: PackedVector2Array = r.points
+		var best := 0
+		for k in pts.size():
+			if pts[k].distance_to(cv.pos) < pts[best].distance_to(cv.pos):
+				best = k
+		var tangent := (pts[mini(best + 1, pts.size() - 1)] - pts[maxi(best - 1, 0)]).normalized()
+		if plan.clue_distance[r.a] < plan.clue_distance[r.b]:
+			tangent = -tangent
+		facing_ok = facing_ok and (cv.dir as Vector2).dot(tangent) > 0.75
+		facing_ok = facing_ok and plan.road_distance(cv.pos) > plan.embankment_reach()
+	_check(facing_ok, "every convoy truck is off the embankment, facing the way its road leads to the true tower")
+	var again := RegionGenerator.generate(plan.seed_text, plan.tuning)
+	_check(again.convoys.size() == plan.convoys.size() and again.towers.map(func(x): return x.mark) == plan.towers.map(func(x): return x.mark),
+		"the same seed lays the same clues")
 
 
 ## Roads ride on a low embankment that ramps to ground level at their ends, with side
@@ -253,6 +339,9 @@ func _check_level() -> void:
 	_check(RegionWorld.curve_radius > 1e6, "planet curvature is on")
 	var chart: RegionChart = level.chart
 	_check(chart != null and chart.get_parent() != null, "the shelter screen shows the region's chart")
+	var stack := world.shelter_node(plan.start_shelter).get_node_or_null("Manifest") as ManifestStack
+	_check(stack != null and stack.marks.size() == 2 and stack.has_node("Crates"), "crates stencilled with two tower marks stand outside the start shelter")
+	await _check_gates(level)
 
 	# Out of the door and along the first road.
 	flow.leave_shelter()
@@ -617,6 +706,30 @@ func _rail_blocks(world: RegionWorld, rover: Rover) -> void:
 				await _seconds(1.0)
 				return
 	_check(tried, "...found a rail to drive at")
+
+
+## A true tower's gate and a collapsed false one, built on their own.
+func _check_gates(level: Node) -> void:
+	var sites: Array[TowerSite] = []
+	for state in ["open", "collapsed"]:
+		var site := TowerSite.new()
+		site.is_true = state == "open"
+		site.ramp_state = state
+		site.cabled = site.is_true
+		site.mark = 3
+		site.ramp_offset = Vector3(0.0, 0.0, 900.0)
+		site.position = Vector3(0.0, -5000.0, 0.0)
+		level.add_child(site)
+		sites.append(site)
+	await _frames(2)
+	var open_gate := sites[0].get_node("Ramp")
+	var shut_gate := sites[1].get_node("Ramp")
+	_check(open_gate.has_node("Mark") and shut_gate.has_node("Mark"), "both gates show their tower's mark")
+	_check(open_gate.has_node("Junction") and open_gate.find_children("*", "OmniLight3D", true, false).size() >= 2, "the true gate is lit and the cables end at a junction")
+	_check(shut_gate.has_node("Rubble") and shut_gate.find_children("*", "OmniLight3D", true, false).is_empty(), "a collapsed gate is buried in rubble, its lamps dead")
+	for site in sites:
+		site.queue_free()
+	await _frames(1)
 
 
 func _mean(values: Array) -> float:

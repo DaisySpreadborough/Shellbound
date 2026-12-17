@@ -15,6 +15,8 @@ const SHADER := preload("res://art/world/industrial.gdshader")
 const CUTOUT := preload("res://art/world/industrial_cutout.gdshader")
 const SKY_FOG := preload("res://art/world/tower.gdshader")
 const TOWER_SCENE := "res://art/world/tower.glb"
+## The tower clue props (art/blender/clue_props.py): names starting "Clue".
+const CLUE_SCENE := "res://art/world/clue_props.glb"
 const GRIME := preload("res://art/rover/textures/surfaceimperfections003_color.jpg")
 
 ## Container paint colours, faded: rust red, ocean blue, sea green, grey, cream, the
@@ -151,7 +153,7 @@ static func box(look: String, extra := {}) -> BoxMesh:
 
 
 static func _source(prop: String) -> Mesh:
-	var path := TOWER_SCENE if prop.begins_with("Tower") else SCENE
+	var path := TOWER_SCENE if prop.begins_with("Tower") else (CLUE_SCENE if prop.begins_with("Clue") else SCENE)
 	if not _scenes.has(path):
 		_scenes[path] = (load(path) as PackedScene).instantiate()
 	var node: Node = (_scenes[path] as Node).find_child(prop, true, false)
