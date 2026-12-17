@@ -76,6 +76,19 @@ func _run() -> void:
 	_check(not hud.get_node("%Prompt").visible, "the flat message box steps back")
 	_check(not d.has("speed_kmh") and not d.has("next_stop"), "speed and the next stop stay off the glass (dash only)")
 	_check(d.get("keys", "") != "", "the key legend is on the glass")
+	_check(d.keys.begins_with("ARM  Tab") and d.keys.contains("WIPERS  G"), "the legend shows keys on a keyboard (%s)" % d.keys)
+	hud._set_pad(true)  # a real pad press only counts from a known gamepad; none in headless
+	await _frames(2)
+	var pad_keys: String = hud.head_up_data().get("keys", "")
+	_check(pad_keys.begins_with("ARM  X") and pad_keys.contains("DRONE  D-pad ↑") and pad_keys.contains("FLARE  D-pad ↓"),
+		"with a controller the legend shows its buttons (%s)" % pad_keys)
+	_check(hud.head_up_data().get("arm", {}).get("hint", "") == ArmPanel.PAD_HINT, "the arm menu hint shows controller buttons")
+	var key_press := InputEventKey.new()
+	key_press.physical_keycode = KEY_SHIFT
+	key_press.pressed = true
+	hud._input(key_press)
+	await _frames(2)
+	_check(str(hud.head_up_data().get("keys", "")).begins_with("ARM  Tab"), "a key press switches the legend back to keys")
 	_check(d.get("status", {}).get("text", "") == "HEATING OFF", "status lines go on the glass")
 	var arm_state: Dictionary = d.get("arm", {})
 	_check(not arm_state.get("items", []).is_empty() and hud.arm_panel.modulate.a == 0.0, "the arm menu shows on the glass, the flat panel steps back")

@@ -4,7 +4,7 @@ extends SceneTree
 ## arm's menu in the salvage yard, a warning with the heater status line, and a glance aside (the display
 ## fades out of the eyebox). Also saves the flat display picture. Needs a real renderer:
 ##   godot --path game --script res://tools/capture_head_up.gd -- <out_dir> [quality] [views]
-## views is a comma list (route,caution,arm,warning,glance,flat); all by default.
+## views is a comma list (route,caution,arm,warning,glance,flat,pad); all but pad by default.
 
 const ROUTE := "res://levels/route/route.tscn"
 
@@ -43,6 +43,11 @@ func _run() -> void:
 	await _frames(60)
 	rover.input_override = func() -> Dictionary:
 		return {accelerate = 0.12, reverse = 0.0, steer = 0.0, handbrake = false}
+	if "pad" in views:
+		hud._set_pad(true)  # legend and arm hint in controller buttons
+		hud.show_prompt("ROUTE SET · SHELTER 12\nFollow the arrow on the centre screen.", 30.0)
+		await _view(out_dir, "hud_controller", cam, rest, 0.0, 0.0)
+		hud._set_pad(false)
 	if "route" in views:
 		hud.show_prompt("ROUTE SET · SHELTER 12\nFollow the arrow on the centre screen. Robot arm: Tab · Drone: V.", 30.0)
 		await _view(out_dir, "hud_route", cam, rest, 0.0, 0.0)
