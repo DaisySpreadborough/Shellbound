@@ -48,8 +48,11 @@ func _run() -> void:
 
 	wm.attach_virtual_wheel("Logitech G27 Racing Wheel USB", G27_KEY)
 	_check(wm.has_wheel() and wm.profile.device_key == G27_KEY, "G27 gets its built-in profile")
-	var hud_label: Label = track.get_node("Hud").get_node("%WheelStatus")
-	_check(hud_label.visible and "F1" in hud_label.text, "HUD shows the wheel and the setup hint")
+	await _frames(2)
+	var hud: Hud = track.get_node("Hud")
+	var hud_label: Label = hud.get_node("%WheelStatus")
+	var shown: bool = hud_label.visible or (hud.head_up_showing() and hud.head_up_data().get("wheel", {}).has("text"))
+	_check(shown and "F1" in hud.wheel_status_text(), "HUD shows the wheel and the setup hint (%s)" % hud.wheel_status_text())
 
 	# Pedals at rest (G27 pedals read +1 released): nothing happens.
 	wm.virtual_axes = PackedFloat32Array([0.0, 1.0, 1.0, 1.0])

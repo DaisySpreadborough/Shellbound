@@ -3,8 +3,12 @@ extends PanelContainer
 ## The robot arm's menu: Tab (X on a gamepad) opens it, the list shows what the arm can do
 ## here, and 1-9, or up/down and Enter (D-pad and A), picks one. The rover holds still while
 ## the menu is open. Esc, Tab or B closes it. Hud adds one when the rover has a RobotArm.
+## From the driver's seat the panel goes invisible (it still takes the keys) and the
+## windscreen display draws menu_state() instead.
 
 signal message(text: String)
+
+const HINT := "Select  1–9 / Enter     Close  Tab / Esc"
 
 var arm: RobotArm
 var _rover: Rover
@@ -56,7 +60,7 @@ func _ready() -> void:
 	_hint = Label.new()
 	_hint.add_theme_color_override(&"font_color", Color("b98cff"))
 	_hint.add_theme_font_size_override(&"font_size", 13)
-	_hint.text = "1-9 or Enter to pick · Tab or Esc to close"
+	_hint.text = HINT
 	col.add_child(_hint)
 
 
@@ -65,7 +69,7 @@ func open() -> bool:
 	if arm == null or visible:
 		return false
 	if _rover.linear_velocity.length() > 3.0 and not arm.busy:
-		message.emit("Slow down and stop to use the robot arm.")
+		message.emit("ROBOT ARM UNAVAILABLE\nBring the vehicle to a stop first.")
 		return false
 	show()
 	_rover.parked = true
@@ -148,6 +152,23 @@ func _refresh() -> void:
 			if not b.disabled:
 				b.grab_focus()
 				break
+
+
+## What the menu shows now, for the windscreen display: title, the items (text,
+## enabled, focused), whether the arm is working and how far along.
+func menu_state() -> Dictionary:
+	var items: Array[Dictionary] = []
+	for c in _list.get_children():
+		var b := c as Button
+		if b and not b.is_queued_for_deletion():
+			items.append({text = b.text, enabled = not b.disabled, focused = b.has_focus()})
+	return {
+		title = _title.text,
+		items = items,
+		busy = arm != null and arm.busy,
+		progress = _bar.value,
+		hint = HINT,
+	}
 
 
 func _on_started(label: String, _seconds: float) -> void:

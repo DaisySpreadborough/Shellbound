@@ -77,7 +77,7 @@ func play_seed(seed_text: String, test_scale: bool) -> void:
 
 func _enter(start: Shelter) -> void:
 	flow.enter_shelter(start)
-	hud.show_prompt("Seed %s · F6 to share it or play another" % plan.seed_text, 8.0)
+	hud.show_prompt("REGION %s\nF6 to share this seed or play another." % plan.seed_text, 8.0)
 
 
 func _process(delta: float) -> void:
@@ -113,4 +113,4 @@ func _apply_quality() -> void:
 
 func _on_quality_changed(preset: QualityPreset) -> void:
 	_apply_quality()
-	hud.show_prompt("Graphics: %s  (F3 to change)" % preset.display_name, 2.0)
+	hud.show_prompt("DISPLAY\nGraphics quality: %s. F3 to change." % preset.display_name, 2.0)

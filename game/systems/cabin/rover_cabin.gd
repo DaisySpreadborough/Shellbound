@@ -47,6 +47,8 @@ var _glass_mats: Array[ShaderMaterial] = []
 var _displays: Array[DashDisplay] = []
 var _screen_clock := 0.0
 var _clock := 0.0
+var _head_up: MeshInstance3D
+var _head_up_fade := 0.0
 
 
 func _ready() -> void:
@@ -106,6 +108,7 @@ func _process(delta: float) -> void:
 	_turn_wheel()
 	_sweep_wipers(delta)
 	_update_glass(delta)
+	_update_head_up(delta)
 	_screen_clock += delta
 	if _screen_clock >= 1.0 / tuning.screen_hz:
 		_screen_clock = 0.0
@@ -285,6 +288,93 @@ func _update_glass(delta: float) -> void:
 		m.set_shader_parameter(&"dust", dust)
 	if _windscreen_mat:
 		_windscreen_mat.set_shader_parameter(&"wiped", wiped)
+
+
+# --- head-up display ------------------------------------------------------
+
+## The driver's eye in rover space (the cabin camera at rest).
+const EYE := Vector3(0.45, 1.72, 0.35)
+
+
+## Project `texture` onto the inside of the windscreen, in front of the driver, as a
+## head-up display. The mesh is keystoned on the slanted glass so that from the
+## driver's seat it reads as an upright rectangle (tuning.head_up_*). Returns it, or null
+## when the model has no windscreen.
+func attach_head_up(texture: Texture2D) -> MeshInstance3D:
+	var glass := _root.find_child("Windscreen", true, false) as MeshInstance3D if _root else null
+	if glass == null:
+		return null
+	if _head_up == null:
+		_head_up = MeshInstance3D.new()
+		_head_up.name = "HeadUpDisplay"
+		_head_up.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_head_up.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		add_child(_head_up)
+	_head_up.mesh = _head_up_mesh(glass.transform)
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://systems/hud/head_up.gdshader")
+	m.set_shader_parameter(&"hud_texture", texture)
+	m.set_shader_parameter(&"brightness", tuning.head_up_brightness)
+	_head_up.material_override = m
+	# Drawn after the glass so the dust on it doesn't hide the projection.
+	m.render_priority = 1
+	return _head_up
+
+
+func head_up() -> MeshInstance3D:
+	return _head_up
+
+
+## Where straight ahead of the driver falls across the display, 0 (left) to 1 (right).
+func head_up_forward_u() -> float:
+	return 0.5 - tuning.head_up_yaw_deg / tuning.head_up_width_deg
+
+
+## A quad on the glass plane (just inside it) whose corners are where rays from the
+## driver's eye at the display's angular edges meet the glass.
+func _head_up_mesh(glass: Transform3D) -> ArrayMesh:
+	var normal := glass.basis.z.normalized()
+	var plane := Plane(normal, glass.origin - normal * 0.012)
+	var hw := deg_to_rad(tuning.head_up_width_deg * 0.5)
+	var yaw := deg_to_rad(tuning.head_up_yaw_deg)
+	var p0 := deg_to_rad(tuning.head_up_pitch_deg - tuning.head_up_height_deg * 0.5)
+	var p1 := deg_to_rad(tuning.head_up_pitch_deg + tuning.head_up_height_deg * 0.5)
+	# The driver looks along +Z; +X is to their left, so the image's left edge is +X.
+	var corner := func(u: float, v: float) -> Vector3:
+		var dir := Vector3(tan(lerpf(hw, -hw, u) - yaw), tan(lerpf(p1, p0, v)), 1.0)
+		var hit: Variant = plane.intersects_ray(EYE, dir)
+		return hit if hit != null else EYE + dir
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 8  # a grid, so the keystone stays straight-edged under perspective
+	for j in n + 1:
+		for i in n + 1:
+			var u := float(i) / n
+			var v := float(j) / n
+			st.set_uv(Vector2(u, v))
+			st.set_normal(-normal)
+			st.add_vertex(corner.call(u, v))
+	for j in n:
+		for i in n:
+			var a := j * (n + 1) + i
+			st.add_index(a)
+			st.add_index(a + n + 2)
+			st.add_index(a + 1)
+			st.add_index(a)
+			st.add_index(a + n + 1)
+			st.add_index(a + n + 2)
+	return st.commit()
+
+
+## Shown only from the driver's seat (the drone mustn't see it from outside), fading
+## up when the cabin view starts.
+func _update_head_up(delta: float) -> void:
+	if _head_up == null:
+		return
+	var on := is_showing_dash()
+	_head_up_fade = move_toward(_head_up_fade, 1.0 if on else 0.0, delta * 3.0) if on else 0.0
+	_head_up.visible = on
+	(_head_up.material_override as ShaderMaterial).set_shader_parameter(&"fade", _head_up_fade)
 
 
 # --- screens ---------------------------------------------------------------

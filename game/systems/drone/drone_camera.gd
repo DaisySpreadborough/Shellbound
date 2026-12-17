@@ -45,7 +45,7 @@ func blocked_reason() -> String:
 	if flying:
 		return ""
 	if _fuel and _fuel.litres < tuning.fuel_cost_l:
-		return "Not enough fuel to charge the drone (%.1f L)." % tuning.fuel_cost_l
+		return "DRONE UNAVAILABLE\nNot enough fuel to charge it (needs %.1f L)." % tuning.fuel_cost_l
 	return ""
 
 

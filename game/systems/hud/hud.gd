@@ -1,8 +1,17 @@
 class_name Hud
 extends CanvasLayer
 ## Cabin readouts (fuel gauge, range estimate, traction lamp, speed, goal distance),
-## short prompts, the pause menu, and the end-of-run screens. GameFlow decides when
+## vehicle messages, the pause menu, and the end-of-run screens. GameFlow decides when
 ## each shows; the HUD only draws them.
+##
+## From the driver's seat everything that isn't part of the car is drawn on the
+## windscreen instead, as a head-up display (HeadUpDisplay, projected by RoverCabin):
+## messages, speed and navigation, traction and fuel alerts, the robot arm's menu, the
+## soft-key legend, the wheel's status and any standing status line. The flat widgets
+## stay for views from outside (the drone) and rovers without a cabin.
+##
+## Messages read like a car's information system: a short headline, then a detail line,
+## passed as "HEADLINE\nDetail." with a Level (information, caution, warning).
 
 signal resume_pressed
 signal restart_pressed
@@ -11,6 +20,10 @@ signal quit_pressed
 const AMBER := Color("f4a259")
 const LAVENDER := Color("b98cff")
 const SHORT := Color("ff7a59")  ## range will not reach the goal
+## How urgent a vehicle message is (the same values as HeadUpDisplay.Level).
+enum Level { INFO, CAUTION, WARNING }
+## The soft-key legend under the windscreen display.
+const KEYS := "ARM  Tab|DRONE  V|WIPERS  G|LIGHTS  H|FLARE  L"
 
 @export var rover: Rover
 
@@ -43,6 +56,16 @@ var arm_panel: ArmPanel
 var _cabin: RoverCabin
 var _blink_time := 0.0
 var _prompt_left := 0.0
+var _prompt_level: int = Level.INFO
+## The windscreen display: its picture and the viewport it's drawn in.
+var _head_up: HeadUpDisplay
+var _head_up_port: SubViewport
+## A standing line (heater off, cabin temperature...) set by other systems; "" for none.
+var _status_text := ""
+var _status_color := AMBER
+var _wheel_on := false
+var _wheel_text := ""
+var _wheel_attention := false
 
 
 func _ready() -> void:
@@ -72,6 +95,7 @@ func bind(target: Rover) -> void:
 	_drone = rover.get_node_or_null(^"DroneCamera")
 	_cabin = rover.find_child("Cabin", true, false) as RoverCabin
 	_build_upkeep_panel()
+	_build_head_up.call_deferred()
 	var arm := rover.get_node_or_null(^"RobotArm") as RobotArm
 	if arm and arm_panel == null:
 		arm_panel = ArmPanel.new()
@@ -80,7 +104,7 @@ func bind(target: Rover) -> void:
 		arm_panel.setup(arm)
 		arm_panel.message.connect(show_prompt.bind(5.0))
 	if _drone:
-		_drone.refused.connect(show_prompt.bind(4.0))
+		_drone.refused.connect(show_prompt.bind(4.0, Level.CAUTION))
 	if _condition:
 		_condition.damaged.connect(_on_damaged)
 
@@ -102,16 +126,56 @@ func dash_takes_over() -> bool:
 	return _cabin != null and is_instance_valid(_cabin) and _cabin.is_showing_dash()
 
 
-## A short message across the top of the windscreen.
-func show_prompt(text: String, seconds := 4.0) -> void:
+## A vehicle message across the top of the windscreen: "HEADLINE\nDetail.", with how
+## long it stays and how urgent it is (Level.INFO, CAUTION or WARNING).
+func show_prompt(text: String, seconds := 4.0, level: int = Level.INFO) -> void:
 	_prompt_text.text = text
+	_prompt_text.add_theme_color_override(&"font_color", _level_screen_color(level))
 	_prompt_left = seconds
+	_prompt_level = level
 	_prompt.modulate.a = 1.0
-	_prompt.show()
+	_prompt.visible = not dash_takes_over()
 
 
+## The message showing now (on the glass or on screen), or "".
 func prompt_text() -> String:
-	return _prompt_text.text if _prompt.visible else ""
+	return _prompt_text.text if _prompt_left > 0.0 else ""
+
+
+func prompt_level() -> int:
+	return _prompt_level
+
+
+## A standing status line on the windscreen display (and at the foot of the screen in
+## other views). Empty text clears it.
+func set_status(text: String, color := AMBER) -> void:
+	_status_text = text
+	_status_color = color
+
+
+func status_text() -> String:
+	return _status_text
+
+
+## True while the windscreen display is what shows the HUD's items.
+func head_up_showing() -> bool:
+	return _head_up != null and dash_takes_over()
+
+
+## What the windscreen display was last given (see HeadUpDisplay), for tests.
+func head_up_data() -> Dictionary:
+	return _head_up.data if _head_up else {}
+
+
+func head_up_viewport() -> SubViewport:
+	return _head_up_port
+
+
+static func _level_screen_color(level: int) -> Color:
+	match level:
+		Level.CAUTION: return AMBER
+		Level.WARNING: return SHORT
+	return Color("7fd8f0")
 
 
 func show_game_over(detail: String, title := "Out of fuel", hint := "Press R or Start to try again") -> void:
@@ -150,6 +214,9 @@ func _process(delta: float) -> void:
 	_speed.visible = not dash
 	if _upkeep:
 		_upkeep.visible = not dash
+	if _supplies:
+		_supplies.visible = not dash
+	_update_head_up(delta, dash)
 	_speed.text = "%d km/h" % roundi(absf(rover.forward_speed) * 3.6)
 	var range_m := _fuel.range_m()
 	_range.text = "range ~%.1f km" % (range_m / 1000.0)
@@ -214,11 +281,8 @@ func _update_upkeep() -> void:
 			c = SHORT if fmod(_blink_time, 0.8) < 0.5 else SHORT.darkened(0.4)
 		_upkeep.add_theme_color_override(&"font_color", c)
 	if _supplies and _cargo:
-		if dash_takes_over():
-			_supplies.text = "Tab arm · V drone · G wipers"
-		else:
-			_supplies.text = "FOOD %d · %s   KITS %d   ·   Tab arm · V drone" % [
-				_cargo.rations, "fed" if _cargo.fed else "hungry", _cargo.repair_kits]
+		_supplies.text = "FOOD %d · %s   KITS %d   ·   Tab arm · V drone" % [
+			_cargo.rations, "fed" if _cargo.fed else "hungry", _cargo.repair_kits]
 	if _drone_label and _drone:
 		# The drone feed draws its own REC, battery and landing hint.
 		_drone_label.visible = _drone.flying and _drone.feed == null
@@ -258,18 +322,20 @@ func _build_upkeep_panel() -> void:
 
 
 func _on_damaged(part: RoverCondition.Part, health: float) -> void:
-	var name: String = RoverCondition.PART_NAMES[part]
-	var effect := ""
-	if _condition.is_hurting(part):
+	var name: String = RoverCondition.PART_NAMES[part].to_upper()
+	var effect := "DAMAGE"
+	var hurting := _condition.is_hurting(part)
+	if hurting:
 		match part:
-			RoverCondition.Part.TIRES: effect = ": worn, less grip"
-			RoverCondition.Part.CHASSIS: effect = ": the tank is leaking"
-			RoverCondition.Part.ENGINE: effect = ": losing power"
-	show_prompt("%s %d%%%s. The arm can patch it with a repair kit (Tab)." % [name, roundi(health * 100.0), effect], 5.0)
+			RoverCondition.Part.TIRES: effect = "WORN · REDUCED GRIP"
+			RoverCondition.Part.CHASSIS: effect = "DAMAGED · FUEL LEAK"
+			RoverCondition.Part.ENGINE: effect = "FAULT · REDUCED POWER"
+	show_prompt("%s %s %d%%\nRepair with a kit using the robot arm (Tab)." % [name, effect, roundi(health * 100.0)],
+		5.0, Level.WARNING if hurting else Level.CAUTION)
 
 
 func _update_prompt(delta: float) -> void:
-	if not _prompt.visible:
+	if _prompt_left <= 0.0:
 		return
 	_prompt_left -= delta
 	if _prompt_left <= 0.0:
@@ -278,21 +344,86 @@ func _update_prompt(delta: float) -> void:
 		_prompt.modulate.a = _prompt_left / 0.5
 
 
+# --- windscreen display ------------------------------------------------------
+
+func _build_head_up() -> void:
+	if _cabin == null or not is_instance_valid(_cabin) or _head_up:
+		return
+	_head_up_port = SubViewport.new()
+	_head_up_port.name = "HeadUpView"
+	_head_up_port.size = HeadUpDisplay.SIZE
+	_head_up_port.transparent_bg = true
+	_head_up_port.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_head_up = HeadUpDisplay.new()
+	_head_up.size = Vector2(HeadUpDisplay.SIZE)
+	_head_up_port.add_child(_head_up)
+	add_child(_head_up_port)
+	if _cabin.attach_head_up(_head_up_port.get_texture()) == null:
+		_head_up_port.queue_free()
+		_head_up_port = null
+		_head_up = null
+
+
+## In the cabin the flat widgets step back and the windscreen display draws them; outside
+## it, the other way round.
+func _update_head_up(delta: float, dash: bool) -> void:
+	var on := dash and _head_up != null
+	if _prompt_left > 0.0:
+		_prompt.visible = not on
+	if _wheel_on:
+		_wheel.visible = not on
+	if arm_panel:
+		arm_panel.modulate.a = 0.0 if on else 1.0
+	if _head_up_port:
+		_head_up_port.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	if not on:
+		return
+	var d := _cabin.screen_data()
+	d.erase("rations")  # the dash has supplies; the glass keeps to driving
+	if _prompt_left > 0.0:
+		var parts := _prompt_text.text.split("\n", true, 1)
+		d.message = {
+			title = parts[0],
+			detail = parts[1] if parts.size() > 1 else "",
+			level = _prompt_level,
+			alpha = clampf(_prompt_left / 0.5, 0.0, 1.0),
+		}
+	if _status_text != "":
+		d.status = {text = _status_text, color = _status_color}
+	if arm_panel and arm_panel.visible:
+		d.arm = arm_panel.menu_state()
+	d.keys = KEYS
+	d.forward_x = _cabin.head_up_forward_u() * HeadUpDisplay.SIZE.x
+	if _wheel_on:
+		d.wheel = {text = _wheel_text, attention = _wheel_attention}
+	_head_up.data = d
+	_head_up.clock = _blink_time
+	_head_up.queue_redraw()
+
+
 func _on_fuel_changed(litres: float, capacity: float) -> void:
 	_gauge.fraction = litres / capacity if capacity > 0.0 else 0.0
 	_litres.text = "%.1f / %d L" % [litres, roundi(capacity)]
 
 
+## The steering wheel's status line, wherever it shows ("" with no wheel).
+func wheel_status_text() -> String:
+	return _wheel_text if _wheel_on else ""
+
+
 func _on_wheel_changed() -> void:
 	var wheels := get_node_or_null(^"/root/WheelManager")
-	if wheels == null or not wheels.has_wheel():
+	_wheel_on = wheels != null and wheels.has_wheel()
+	if not _wheel_on:
 		_wheel.hide()
 		return
-	_wheel.show()
-	var ffb := "force feedback on" if wheels.has_force_feedback() else "no force feedback"
+	_wheel.visible = not head_up_showing()
+	var ffb := "Force feedback on" if wheels.has_force_feedback() else "Force feedback unavailable"
+	_wheel_attention = not wheels.profile.calibrated
 	if wheels.profile.calibrated:
-		_wheel.text = "%s · %s · F1 wheel setup" % [wheels.device_name, ffb]
+		_wheel_text = "%s connected · %s · F1 Wheel setup" % [wheels.device_name, ffb]
 		_wheel.modulate = Color(1, 1, 1, 0.6)
 	else:
-		_wheel.text = "%s found · %s · press F1 to set it up" % [wheels.device_name, ffb]
+		_wheel_text = "%s detected · %s · Press F1 to calibrate" % [wheels.device_name, ffb]
 		_wheel.modulate = Color.WHITE
+	_wheel.text = _wheel_text

@@ -156,10 +156,10 @@ func _rollover_checks() -> void:
 	rover.input_override = func(): return {accelerate = 0.0, reverse = 0.0, steer = 0.0, handbrake = false}
 	for i in 6 * 120:
 		await physics_frame
-		if hud.prompt_text().begins_with("Rolled over"):
+		if hud.prompt_text().begins_with("ROLLOVER DETECTED"):
 			break
 	_check(rover.is_tipped(), "it stays on its side")
-	_check(hud.prompt_text().begins_with("Rolled over"), "a prompt offers to winch it upright (\"%s\")" % hud.prompt_text())
+	_check(hud.prompt_text().begins_with("ROLLOVER DETECTED"), "a prompt offers to winch it upright (\"%s\")" % hud.prompt_text())
 	_press(&"recover")
 	await process_frame
 	await _frames(240)

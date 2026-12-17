@@ -29,7 +29,7 @@ func _run() -> void:
 	print("braking from 36 km/h: road %.1f m, ice %.1f m" % [road_stop, ice_stop])
 	_check(ice_stop > road_stop * 2.5, "ice takes much longer to stop on than the road")
 	_check(rover.surface.display_name == "Ice", "traction lamp reads ice on the ice sheet")
-	_check(_prompt_on_arrival.begins_with("Ice"), "an ice warning prompt shows (\"%s\")" % _prompt_on_arrival)
+	_check(_prompt_on_arrival.begins_with("ICE DETECTED"), "an ice warning prompt shows (\"%s\")" % _prompt_on_arrival)
 	_check(rover.get_node("WheelFrontLeft").wheel_friction_slip < rover.tuning.wheel_friction_slip * 0.3,
 		"tires lose most of their grip on ice")
 
@@ -88,7 +88,7 @@ func _run() -> void:
 	# Low fuel prompt.
 	fuel.spend(fuel.litres - fuel.tuning.capacity_l * fuel.tuning.low_fraction + 0.1)
 	await _frames(2)
-	_check(hud.prompt_text().begins_with("Fuel low"), "a low fuel prompt shows (\"%s\")" % hud.prompt_text())
+	_check(hud.prompt_text().begins_with("LOW FUEL"), "a low fuel prompt shows (\"%s\")" % hud.prompt_text())
 	fuel.refuel(100.0)
 
 	# Drive into the beacon: win screen, game pauses, Enter keeps driving.

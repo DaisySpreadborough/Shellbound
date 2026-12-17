@@ -179,7 +179,7 @@ func _check_arm() -> void:
 	await _frames(int((arm.tuning.salvage_seconds + 0.2) * Engine.physics_ticks_per_second))
 	_check(not arm.busy and not rover.parked, "the arm finishes and the rover is free again")
 	_check(fuel.litres > litres + 17.0, "salvaged fuel goes into the tank (%.1f -> %.1f L)" % [litres, fuel.litres])
-	_check(hud.prompt_text().begins_with("Took"), "a prompt says what the arm did (\"%s\")" % hud.prompt_text())
+	_check(hud.prompt_text().begins_with("FUEL TRANSFERRED"), "a prompt says what the arm did (\"%s\")" % hud.prompt_text())
 	# The spare part goes into the hold, adding its weight.
 	var mass := rover.mass
 	await _do_arm(func(a): return a.label.begins_with("Salvage: Skid plate"))
