@@ -7,12 +7,12 @@
 script = ExtResource("1_rover")
 mass_kg = 1800.0
 center_of_mass_height = 0.45
-engine_force = 5400.0
-crawl_force = 6000.0
-crawl_speed_mps = 5.0
+engine_force = 8100.0
+crawl_force = 9000.0
+crawl_speed_mps = 7.5
 all_wheel_drive = true
 reverse_force = 2200.0
-top_speed_mps = 26.0
+top_speed_mps = 39.0
 brake_force = 40.0
 handbrake_force = 80.0
 coast_brake = 1.5

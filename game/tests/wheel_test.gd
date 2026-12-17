@@ -70,8 +70,14 @@ func _run() -> void:
 
 	# Straighten up, brake, and check the wheel settles.
 	wm.virtual_axes = PackedFloat32Array([0.0, 1.0, -1.0, 1.0])
-	await _seconds(4.0)
-	_check(rover.forward_speed < 1.0, "brake pedal stops the rover (%.1f m/s)" % rover.forward_speed)
+	# Hold the brake until stopped (holding it longer would reverse), then let go.
+	for i in int(8.0 * Engine.physics_ticks_per_second):
+		await physics_frame
+		if absf(rover.forward_speed) < 0.5:
+			break
+	_check(absf(rover.forward_speed) < 1.0, "brake pedal stops the rover (%.1f m/s)" % rover.forward_speed)
+	wm.virtual_axes = PackedFloat32Array([0.0, 1.0, 1.0, 1.0])
+	await _seconds(1.0)
 	_check(ffb.spring > 0.05, "parked wheel gets a light centring spring")
 
 	print("  flat ground: rumble %.2f" % ffb.rumble)

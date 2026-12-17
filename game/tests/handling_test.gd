@@ -63,33 +63,35 @@ func _ice_checks() -> void:
 
 
 func _drift_checks() -> void:
+	# 40% throttle is the engine force the original drift tuning used at 60%
+	# (engine_force went up 1.5x with the speed bump); the drift model itself is unchanged.
 	# Turning in on ice with some throttle: the tail steps out.
 	await _start(LAKE, 12.0)
-	var turn_in := await _drift_drive([[1.5, 0.6, 1.0]])
+	var turn_in := await _drift_drive([[1.5, 0.4, 1.0]])
 	print("ice turn-in: %.0f° sideways after 1.5 s" % turn_in.drift)
 	_check(absf(turn_in.drift) > 15.0, "turning in on ice slides the tail out (%.0f°)" % turn_in.drift)
 
 	# Turn in, then steer gently against the slide: the drift holds without spinning out.
 	await _start(LAKE, 12.0)
-	var held := await _drift_drive([[0.8, 0.6, 1.0], [3.2, 0.6, -0.35]])
+	var held := await _drift_drive([[0.8, 0.4, 1.0], [3.2, 0.4, -0.35]])
 	print("ice held drift: %.0f°..%.0f° sideways, turned %.0f°, %.1f m/s at the end" % [held.min_drift, held.max_drift, held.yaw, held.speed])
 	_check(held.min_drift > 15.0, "countersteer keeps the rover sliding sideways (at least %.0f°)" % held.min_drift)
 	_check(held.max_drift < 80.0 and absf(held.yaw) < 120.0, "and keeps it from spinning round")
 
 	# Hold full lock instead and the rover spins right round: ice is hard to control.
 	await _start(LAKE, 12.0)
-	var spun := await _drift_drive([[4.0, 0.6, 1.0]])
+	var spun := await _drift_drive([[4.0, 0.4, 1.0]])
 	print("ice full lock for 4 s: turned %.0f°" % spun.yaw)
 	_check(absf(spun.yaw) > 150.0 or spun.max_drift > 75.0, "holding full lock on ice spins the rover out")
 
 	# Turn in, then straighten the wheel: the slide dies away.
 	await _start(LAKE, 12.0)
-	var released := await _drift_drive([[0.8, 0.6, 1.0], [3.2, 0.6, 0.0]])
+	var released := await _drift_drive([[0.8, 0.4, 1.0], [3.2, 0.4, 0.0]])
 	_check(absf(released.drift) < 15.0, "letting go of the steering straightens the rover out (%.0f°)" % released.drift)
 
 	# The same turn-in on dirt just turns.
 	await _start(DIRT, 12.0)
-	var dirt := await _drift_drive([[1.5, 0.6, 1.0]])
+	var dirt := await _drift_drive([[1.5, 0.4, 1.0]])
 	_check(dirt.max_drift < 10.0, "the same turn on dirt grips (%.0f° sideways)" % dirt.max_drift)
 
 
