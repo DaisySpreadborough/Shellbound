@@ -60,6 +60,8 @@ var _props: Array = []  # [node, map position, base height]
 var _stream_clock := 0.0
 var _ground_mats := {}  # rough? -> ShaderMaterial
 var _road_mat: ShaderMaterial
+var _freezer_floor_mat: ShaderMaterial
+var _oven_floor_mat: ShaderMaterial
 var _worn_mat: ShaderMaterial
 var _ice_mat: ShaderMaterial
 var _hot_mat: ShaderMaterial
@@ -503,10 +505,10 @@ func _apply_chunk(built: Dictionary) -> void:
 		var mat: Material = _ground_mats[rough]
 		var surface: SurfaceType = ROUGH if rough else DIRT
 		if g.kind == RegionPlan.HallKind.FREEZER:
-			mat = PropMaterials.named("freezer_floor")
+			mat = _freezer_floor_mat
 			surface = ICE
 		elif g.kind == RegionPlan.HallKind.OVEN:
-			mat = PropMaterials.named("oven_floor")
+			mat = _oven_floor_mat
 			surface = HOT
 		mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
 		if built.near:
@@ -733,11 +735,20 @@ func _make_materials() -> void:
 	_ice_mat.set_shader_parameter(&"wet_color", Color("a9cfe0"))
 	_ice_mat.set_shader_parameter(&"dry_roughness", 0.1)
 	_ice_mat.set_shader_parameter(&"puddle_amount", 0.7)
+	_ice_mat.set_shader_parameter(&"frost", 1.0)
+	_ice_mat.set_shader_parameter(&"ripples", 0.0)
 	_hot_mat = ShaderMaterial.new()
 	_hot_mat.shader = preload("res://art/environment/road_wet.gdshader")
 	_hot_mat.set_shader_parameter(&"tar_color", Color("3a2620"))
 	_hot_mat.set_shader_parameter(&"wet_color", Color("5a2a18"))
 	_hot_mat.set_shader_parameter(&"puddle_amount", 0.0)
+	_hot_mat.set_shader_parameter(&"heat", 1.0)
+	_hot_mat.set_shader_parameter(&"ripples", 0.0)
+	_freezer_floor_mat = ShaderMaterial.new()
+	_freezer_floor_mat.shader = preload("res://art/environment/hall_floor.gdshader")
+	_oven_floor_mat = ShaderMaterial.new()
+	_oven_floor_mat.shader = preload("res://art/environment/hall_floor.gdshader")
+	_oven_floor_mat.set_shader_parameter(&"oven", true)
 	# Embankments: compacted grey gravel, a shade lighter than the soil so the raised
 	# roads read from a distance.
 	_bank_mat = ShaderMaterial.new()

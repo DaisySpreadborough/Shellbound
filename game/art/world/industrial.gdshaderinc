@@ -47,6 +47,10 @@ uniform float grime_amount : hint_range(0.0, 1.0) = 0.3;
 uniform vec3 streak_color : source_color = vec3(0.24, 0.16, 0.11);
 uniform float streak_amount : hint_range(0.0, 1.0) = 0.5;
 uniform float streak_length = 12.0; // metres the streaks run down
+// Damp: the streaks are wet runs that shine in the lamp light, rust bleeds down from the
+// flaking paint, and water stands in puddles on flat tops.
+uniform float wetness : hint_range(0.0, 1.0) = 0.6;
+uniform vec3 rust_bleed_color : source_color = vec3(0.36, 0.17, 0.08);
 // The mesh's own top and bottom (in its units, before instance scale): streaks start
 // at the top, dirt climbs from the bottom.
 uniform float obj_top = 0.5;
@@ -141,6 +145,11 @@ void fragment() {
 		vec3 rust = TRI(rust_tex, p * 1.7, w).rgb;
 		col = mix(col, rust, flake);
 		rough = mix(rough, 0.9, flake);
+		// Rust washed down the paint below the flakes: the mask stretched tall, so each
+		// patch trails a run beneath it.
+		float run_src = texture(wear_tex, vec2(across / tex_size, (mpos.y + 0.7) / (tex_size * 7.0))).r;
+		float bleed = smoothstep(0.55, 0.85, run_src + (wear + inst.a * 0.4) * 0.3) * (1.0 - flake) * step(abs(n.y), 0.5);
+		col = mix(col, rust_bleed_color, bleed * 0.45 * wetness);
 		metal = mix(metal, 0.1, flake);
 		nn = TRI_N(wear_normal, p, n, w, normal_strength);
 	} else if (surface == 1) {
@@ -189,6 +198,16 @@ void fragment() {
 		st *= 1.0 - smoothstep(0.7, 1.0, below);
 		col = mix(col, streak_color, st * streak_amount);
 		rough = mix(rough, 0.9, st * streak_amount * 0.5);
+		// Fresh runs are still wet: darker and glossy.
+		float wet_run = smoothstep(0.35, 0.8, st) * wetness;
+		col *= 1.0 - wet_run * 0.25;
+		rough = mix(rough, 0.12, wet_run * 0.8);
+	} else if (n.y > 0.6) {
+		// Water standing on flat tops.
+		float pool = smoothstep(0.55, 0.6, sb_fbm(mpos.xz * 0.35 + inst.a * 11.0)) * wetness;
+		col = mix(col, col * 0.45, pool);
+		rough = mix(rough, 0.03, pool);
+		metal = mix(metal, 0.0, pool);
 	}
 	float dirt = (1.0 - smoothstep(0.0, dirt_height, from_bottom + g * dirt_height * 0.6)) * step(n.y, 0.5);
 	col = mix(col, dirt_color, dirt * 0.75);

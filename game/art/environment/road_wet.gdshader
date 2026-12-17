@@ -15,6 +15,13 @@ uniform float puddle_scale = 0.18;
 // Heavy traffic (TowerClues): polished wheel ruts down both lanes, holding water, and
 // oil darkening the lane centres. UV.x runs 0..1 across the road.
 uniform float ruts : hint_range(0.0, 1.0) = 0.0;
+// Drips from the roof ringing out across the puddles.
+uniform float ripples : hint_range(0.0, 1.0) = 1.0;
+// Inside a freezer: white hoar frost over the ice, polished glassy down the wheel lanes,
+// glinting as the eye moves.
+uniform float frost : hint_range(0.0, 1.0) = 0.0;
+// Inside an oven: cracks in the baked surface glowing orange.
+uniform float heat : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 world_pos;
 
@@ -23,6 +30,20 @@ void vertex() {
 	// Roads are only ever turned about the vertical, so local and world "down" agree.
 	VERTEX.y -= sb_curve_drop(world_pos, CAMERA_POSITION_WORLD);
 	world_pos.xz += sb_origin;
+}
+
+// Rings spreading from drips landing in a grid of cells (one drip a cell at a time):
+// the ripples' slope, for the normal.
+vec2 drip_slope(vec2 p, float t) {
+	vec2 cell = floor(p / 1.6);
+	vec2 centre = (cell + 0.25 + 0.5 * vec2(sb_hash(cell), sb_hash(cell + 7.1))) * 1.6;
+	float age = fract(t * 0.45 + sb_hash(cell + 2.3));
+	vec2 d = p - centre;
+	float r = length(d);
+	float front = age * 0.75;
+	float env = (1.0 - age) * (1.0 - smoothstep(0.0, 0.25, abs(r - front))) * step(r, 0.78);
+	float k = cos((r - front) * 40.0) * env;
+	return d / max(r, 1e-3) * k;
 }
 
 void fragment() {
@@ -48,6 +69,33 @@ void fragment() {
 		c = mix(c, wet_color * 0.7, rut * 0.75);
 		c = mix(c, c * 0.6, oil * 0.6 * sb_fbm(p * 0.6));
 		rough = mix(rough, wet_roughness * 2.0, rut * 0.8);
+	}
+	if (ripples > 0.0 && puddle > 0.01) {
+		vec2 sl = drip_slope(p, TIME) + drip_slope(p + vec2(0.8, 0.55), TIME + 0.37);
+		vec3 n = normalize(vec3(-sl.x * 0.12 * ripples * puddle, 1.0, -sl.y * 0.12 * ripples * puddle));
+		NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	}
+	if (frost > 0.0) {
+		float u = UV.x;
+		float lane = 0.0;
+		for (int k = 0; k < 4; k++) {
+			float centre = (k < 2 ? 0.25 : 0.75) + (k % 2 == 0 ? -0.14 : 0.14);
+			lane = max(lane, 1.0 - smoothstep(0.03, 0.09, abs(u - centre)));
+		}
+		float hoar = smoothstep(0.3, 0.7, sb_fbm(p * 0.5) * 0.7 + grain * 0.3) * (1.0 - lane * 0.85);
+		c = mix(c, vec3(0.9, 0.95, 0.98), hoar * frost);
+		rough = mix(rough, 0.7, hoar * frost);
+		rough = mix(rough, 0.03, lane * frost);
+		vec3 v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+		float g = sb_hash(floor(p * 45.0) + floor(v.xz * 6.0) * 13.0);
+		EMISSION = vec3(0.9, 0.96, 1.0) * step(0.995, g) * 3.0 * hoar * frost;
+	}
+	if (heat > 0.0) {
+		float cr = abs(sb_fbm(p * 0.3) - 0.5);
+		float crack = (1.0 - smoothstep(0.0, 0.012, cr)) * smoothstep(0.4, 0.6, sb_fbm(p * 0.05 + 3.0));
+		float pulse = 0.65 + 0.35 * sin(TIME * 0.8 + sb_fbm(p * 0.03) * 10.0);
+		c = mix(c, c * 0.5, crack);
+		EMISSION = vec3(1.0, 0.35, 0.08) * crack * heat * 2.5 * pulse;
 	}
 	ALBEDO = c;
 	ROUGHNESS = rough;
