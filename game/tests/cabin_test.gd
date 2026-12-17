@@ -80,7 +80,7 @@ func _run() -> void:
 	hud._set_pad(true)  # a real pad press only counts from a known gamepad; none in headless
 	await _frames(2)
 	var pad_keys: String = hud.head_up_data().get("keys", "")
-	_check(pad_keys.begins_with("ARM  X") and pad_keys.contains("DRONE  D-pad ↑") and pad_keys.contains("FLARE  D-pad ↓"),
+	_check(pad_keys.begins_with("ARM  X") and pad_keys.contains("DRONE  D-pad ↑") and pad_keys.contains("FLARE  D-pad ↓") and pad_keys.contains("WIPERS  RB") and pad_keys.contains("LIGHTS  LB"),
 		"with a controller the legend shows its buttons (%s)" % pad_keys)
 	_check(hud.head_up_data().get("arm", {}).get("hint", "") == ArmPanel.PAD_HINT, "the arm menu hint shows controller buttons")
 	var key_press := InputEventKey.new()
