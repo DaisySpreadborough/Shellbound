@@ -500,11 +500,21 @@ func _check_halls(plan: RegionPlan) -> void:
 	var clear_ok := true
 	var boxes := 0
 	var robots := 0
+	var shed_walls := 0
+	var tiles_ok := true
 	for dj in range(-2, 3):
 		for di in range(-2, 3):
 			var k := key + Vector2i(di, dj)
 			var yard := ContainerYard.layout(plan, k, plan.chunk_heights(k, 16.0), 16.0, false)
 			boxes += (yard.boxes as PackedFloat32Array).size() / 16
+			if yard.parts.has("shed_wall"):
+				shed_walls += (yard.parts.shed_wall as PackedFloat32Array).size() / 16
+			# Split into the tiles RegionWorld draws, nothing is lost.
+			var held := 0
+			var tiles := RegionWorld.yard_tiles(yard.boxes)
+			for tk: Vector2i in tiles:
+				held += (tiles[tk] as PackedFloat32Array).size() / 16
+			tiles_ok = tiles_ok and held == (yard.boxes as PackedFloat32Array).size() / 16
 			robots += (yard.robots as Array).size()
 			var origin := Vector2(k) * t.chunk_size_m
 			for c: Array in yard.colliders:
@@ -519,6 +529,8 @@ func _check_halls(plan: RegionPlan) -> void:
 					clear_ok = clear_ok and d > t.road_width_m * 0.5 + 6.0
 	_check(boxes > 1000, "container yards fill the land between the roads (%d boxes in 25 chunks)" % boxes)
 	_check(robots > 0, "...with gantry robots on their rails (%d)" % robots)
+	_check(tiles_ok and boxes > 0, "the near view's 256 m tiles hold every box of a yard")
+	_check(shed_walls > 0, "warehouse yards carry their sheds' walls (%d pieces)" % shed_walls)
 	_check(clear_ok, "...and nothing stacked on a road")
 
 

@@ -716,12 +716,7 @@ func _yard_mmi(node: Node3D, n: String, mesh: Mesh, buf: PackedFloat32Array, sha
 ## between `from_m` and `to_m` (0 = no limit) from the camera, so a light and a detailed
 ## model can swap a tile at a time.
 func _yard_tiles(node: Node3D, n: String, mesh: Mesh, buf: PackedFloat32Array, from_m: float, to_m: float) -> void:
-	var tiles := {}
-	for i in range(0, buf.size(), 16):
-		var key := Vector2i(floori(buf[i + 3] / YARD_TILE), floori(buf[i + 11] / YARD_TILE))
-		if not tiles.has(key):
-			tiles[key] = PackedFloat32Array()
-		(tiles[key] as PackedFloat32Array).append_array(buf.slice(i, i + 16))
+	var tiles := yard_tiles(buf)
 	for key: Vector2i in tiles:
 		var mmi := _yard_mmi(node, "%s_%d_%d" % [n, key.x, key.y], mesh, tiles[key], from_m == 0.0)
 		mmi.visibility_range_begin = from_m
@@ -729,6 +724,30 @@ func _yard_tiles(node: Node3D, n: String, mesh: Mesh, buf: PackedFloat32Array, f
 		mmi.visibility_range_begin_margin = 30.0 if from_m > 0.0 else 0.0
 		mmi.visibility_range_end_margin = 30.0 if to_m > 0.0 else 0.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+
+
+## A MultiMesh buffer (16 floats an instance) split by YARD_TILE square, keyed by tile.
+## Each tile's instances are gathered as indices first: a PackedFloat32Array taken out of
+## a Dictionary is a copy, so appending to it there would leave every tile empty.
+static func yard_tiles(buf: PackedFloat32Array) -> Dictionary:
+	var groups := {}
+	for i in range(0, buf.size(), 16):
+		var key := Vector2i(floori(buf[i + 3] / YARD_TILE), floori(buf[i + 11] / YARD_TILE))
+		if not groups.has(key):
+			groups[key] = []
+		(groups[key] as Array).append(i)
+	var tiles := {}
+	for key: Vector2i in groups:
+		var starts: Array = groups[key]
+		var out := PackedFloat32Array()
+		out.resize(starts.size() * 16)
+		var k := 0
+		for i: int in starts:
+			for f in 16:
+				out[k + f] = buf[i + f]
+			k += 16
+		tiles[key] = out
+	return tiles
 
 
 func _make_materials() -> void:

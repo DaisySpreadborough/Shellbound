@@ -238,6 +238,12 @@ static func _u_dir(yard: Dictionary) -> Vector3:
 	return Vector3.RIGHT if yard.along_x else Vector3.BACK
 
 
+## Append to a buffer kept in a Dictionary. Passed as an argument it is the stored array
+## itself; `(dict[k] as PackedFloat32Array).append_array()` would grow a copy instead.
+static func _append(buf: PackedFloat32Array, more: PackedFloat32Array) -> void:
+	buf.append_array(more)
+
+
 static func _push(buf: PackedFloat32Array, xf: Transform3D, col: Color) -> void:
 	var b := xf.basis
 	buf.append_array([b.x.x, b.y.x, b.z.x, xf.origin.x, b.x.y, b.y.y, b.z.y, xf.origin.y,
@@ -504,7 +510,7 @@ static func _warehouses(yard: Dictionary, rng: RandomNumberGenerator, out: Dicti
 				for k: String in parts:
 					if not out.parts.has(k):
 						out.parts[k] = PackedFloat32Array()
-					(out.parts[k] as PackedFloat32Array).append_array(parts[k])
+					_append(out.parts[k], parts[k])
 				out.colliders.append([_box_xf(yard, Vector3(p.x, base + size.y * 0.5, p.y)), size, false])
 			v += size.z + lane
 		u += size.x + lane
