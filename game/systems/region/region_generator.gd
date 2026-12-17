@@ -12,6 +12,9 @@ extends RefCounted
 ##   5. depots   off the road along every link longer than one stock tank, and remote
 ##               depots out in the open between the roads
 ##   6. validate every shelter reachable, every tower by two routes; else reseed
+##   7. salvage  caches of scrap (with now and then a flare or some fuel) beside the roads,
+##               out in the open, and a richer one at every tower's base. Drawn from a
+##               random stream of their own, so they never move the passes above.
 ## The same seed text gives the same plan on every machine.
 
 const MAX_ATTEMPTS := 24
@@ -59,7 +62,10 @@ func _build(plan: RegionPlan) -> String:
 	_index(plan)
 	_place_remote_depots(plan)
 	_settle_depots(plan)
-	return _validate(plan)
+	var why_not := _validate(plan)
+	if why_not.is_empty():
+		_place_caches(plan)
+	return why_not
 
 
 # 1. Towers ---------------------------------------------------------------------------
@@ -712,6 +718,87 @@ func _settle_depots(plan: RegionPlan) -> void:
 	for d in plan.depots:
 		plan.pads.append({pos = d.pos, height = d.height, radius = _t.remote_pad_radius_m if d.remote else 16.0})
 	_index_pads(plan, _t.chunk_size_m)
+
+
+# 7. Salvage ---------------------------------------------------------------------------
+
+func _place_caches(plan: RegionPlan) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([plan.seed_int, "salvage"])
+	var placed: Array[Vector2] = []  # an Array, so the lambda below sees what's added
+	var keep_tower := _dome_radius() + _t.s(300.0)
+	var free := func(p: Vector2, gap: float) -> bool:
+		if plan.tower_distance(p) < keep_tower or not plan.bounds.has_point(p):
+			return false
+		if plan.hall_at(p, RegionPlan.HALL_FLAT_M + RegionPlan.HALL_BLEND_M + 40.0) >= 0 or _near_wall(plan, p):
+			return false
+		for q in placed:
+			if q.distance_to(p) < gap:
+				return false
+		for d in plan.depots:
+			if d.pos.distance_to(p) < 90.0:
+				return false
+		for sh in plan.shelters:
+			if sh.pos.distance_to(p) < _t.pad_radius_m + 60.0:
+				return false
+		return true
+	# Beside the roads.
+	var spacing := _t.s(_t.cache_road_spacing_m)
+	for ri in plan.roads.size():
+		var r: Dictionary = plan.roads[ri]
+		var pts: PackedVector2Array = r.points
+		var along := rng.randf_range(0.3, 1.0) * spacing
+		while along < r.length - spacing * 0.3:
+			var k := clampi(int(along / r.length * (pts.size() - 1)), 1, pts.size() - 2)
+			var dir := (pts[k + 1] - pts[k - 1]).normalized()
+			var side := 1.0 if rng.randf() < 0.5 else -1.0
+			var p := pts[k] + dir.orthogonal() * side * rng.randf_range(_t.cache_offset_min_m, _t.cache_offset_max_m)
+			if free.call(p, spacing * 0.4) and not _near_road(plan, p, _t.road_width_m + 20.0):
+				placed.append(p)
+				plan.caches.append(_cache(rng, p, false, -1, 0))
+			along += spacing * rng.randf_range(0.6, 1.4)
+	# Out in the open.
+	var open := _t.s(_t.cache_remote_spacing_m)
+	var inner := plan.bounds.grow(-_t.s(1000.0))
+	if inner.size.x > 0.0 and inner.size.y > 0.0:
+		var want := int(inner.get_area() / (open * open))
+		var got := 0
+		for k in want * 30:
+			if got >= want:
+				break
+			var p := Vector2(rng.randf_range(inner.position.x, inner.end.x), rng.randf_range(inner.position.y, inner.end.y))
+			if free.call(p, open * 0.6) and not _near_road(plan, p, _t.s(300.0)):
+				placed.append(p)
+				plan.caches.append(_cache(rng, p, true, -1, 0))
+				got += 1
+	# A stash at every tower's base shelter, true or false.
+	for ti in plan.towers.size():
+		var base: Dictionary = plan.shelters[plan.towers[ti].base_shelter]
+		for k in 12:
+			var p: Vector2 = base.pos + Vector2.RIGHT.rotated(rng.randf() * TAU) * rng.randf_range(110.0, 180.0)
+			if free.call(p, 50.0) and not _near_road(plan, p, _t.road_width_m + 20.0):
+				placed.append(p)
+				plan.caches.append(_cache(rng, p, false, ti, _t.tower_cache_scrap))
+				break
+	for c in plan.caches:
+		c.height = plan.height_at(c.pos)
+	for c in plan.caches:
+		plan.pads.append({pos = c.pos, height = c.height, radius = 9.0})
+	_index_pads(plan, _t.chunk_size_m)
+
+
+## One cache: a scrap crate or two, maybe a flare, maybe fuel. A tower's base cache always
+## has a flare and `extra` more salvage.
+func _cache(rng: RandomNumberGenerator, p: Vector2, remote: bool, tower: int, extra: int) -> Dictionary:
+	var crates: Array[Dictionary] = []
+	var scrap_crates := 2 if remote or tower >= 0 else 1
+	for k in scrap_crates:
+		crates.append({kind = SalvageCrate.Kind.SALVAGE, amount = float(rng.randi_range(_t.scrap_min, _t.scrap_max) + (extra if k == 0 else 0))})
+	if tower >= 0 or rng.randf() < _t.cache_flare_chance:
+		crates.append({kind = SalvageCrate.Kind.FLARE, amount = 1.0})
+	if rng.randf() < _t.cache_fuel_chance:
+		crates.append({kind = SalvageCrate.Kind.FUEL, amount = roundf(rng.randf_range(_t.cache_fuel_min_l, _t.cache_fuel_max_l))})
+	return {pos = p, height = 0.0, remote = remote, tower = tower, crates = crates}
 
 
 # 6. Validation -----------------------------------------------------------------------

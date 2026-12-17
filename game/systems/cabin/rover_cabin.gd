@@ -199,7 +199,7 @@ func _build_labels() -> void:
 		[Vector3(0.45, 1.24, 0.84), 15.0, 0.03, -0.17, 0.068, ["MODE", "LOW", "DIFF", "LOCK", "CAB", "HAZ"]],
 		[Vector3(-0.1, 1.2, 0.84), 22.0, 0.068, -0.14, 0.07, ["PUMP A", "PUMP B", "HEAT", "VENT", "SEAL"]],
 		[Vector3(-0.54, 1.22, 0.84), 15.0, 0.033, -0.16, 0.08, ["ARM", "CLAW", "DRONE", "LAMP", "PURGE"]],
-		[Vector3(-0.1, 1.53, 1.0), 0.0, -0.03, -0.14, 0.07, ["FUEL", "AIR", "BEACON", "RADIO", "ALARM"]],
+		[Vector3(-0.1, 1.53, 1.0), 0.0, -0.03, -0.14, 0.07, ["FUEL", "AIR", "FLARE", "RADIO", "ALARM"]],
 	]
 	for r in rows:
 		var pivot := _facing(r[0], eye, r[1])
@@ -339,6 +339,10 @@ func screen_data() -> Dictionary:
 		d.chassis = _condition.health(RoverCondition.Part.CHASSIS)
 		d.engine = _condition.health(RoverCondition.Part.ENGINE)
 		d.leak = _condition.leak_lps() > 0.0
+	var kit := RunKit.of(_rover)
+	if kit:
+		d.flares = kit.flares
+		d.salvage = kit.salvage
 	if _cargo:
 		d.rations = _cargo.rations
 		d.kits = _cargo.repair_kits

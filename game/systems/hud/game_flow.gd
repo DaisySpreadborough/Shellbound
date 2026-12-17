@@ -8,13 +8,20 @@ extends Node
 signal run_ended(won: bool)
 ## The rover arrived at a different shelter from the one it set out from.
 signal leg_completed(from: Shelter, to: Shelter)
+## The driver got out at a shelter (any shelter, the start included).
+signal shelter_entered(shelter: Shelter)
 
-enum State { DRIVING, PAUSED, WON, LOST, SHELTER }
+## CUTSCENE: something else has the rover for a while (the roof crane carrying it home);
+## only restart and level switching are listened for.
+enum State { DRIVING, PAUSED, WON, LOST, SHELTER, CUTSCENE }
 
 @export var rover: Rover
 @export var hud: Hud
 ## Seconds to coast after the tank empties before the run ends.
 @export_range(0.0, 10.0, 0.1) var coast_seconds := 2.5
+## When true, running the tank dry ends the run after coast_seconds. A level with the run
+## loop (RunLoop) turns this off and handles running dry itself.
+@export var empty_tank_ends_run := true
 ## Shown as a prompt when the level starts. Empty for none.
 @export_multiline var intro_prompt := ""
 ## A surface's warning prompt shows at most this often.
@@ -53,6 +60,8 @@ var _leg_distance := 0.0
 var _leg_fuel := 0.0
 var _shelter: Shelter  # the one the driver is in
 var _bay_prompted: Shelter
+## Said first on the shelter screen the next time the driver gets out (then cleared).
+var arrival_note := ""
 
 
 func _ready() -> void:
@@ -99,8 +108,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		restart()
 	elif event.is_action_pressed(&"switch_level") and not other_level.is_empty():
 		switch_level()
-	elif state == State.SHELTER:
-		return  # the shelter screen has the keys
+	elif state == State.SHELTER or state == State.CUTSCENE:
+		return  # the shelter screen (or the cutscene) has the keys
 	elif event.is_action_pressed(&"interact") and state == State.DRIVING and _parked_shelter():
 		enter_shelter(_parked_shelter())
 	elif event.is_action_pressed(&"pause"):
@@ -183,6 +192,9 @@ func enter_shelter(shelter: Shelter) -> void:
 	_set_airlock(true)
 	var cargo := rover.get_node_or_null(^"Cargo") as Cargo
 	var lines: PackedStringArray = []
+	if not arrival_note.is_empty():
+		lines.append(arrival_note)
+		arrival_note = ""
 	if leg_from and leg_from != shelter:
 		legs_completed += 1
 		var secs := _clock - _leg_clock
@@ -202,6 +214,7 @@ func enter_shelter(shelter: Shelter) -> void:
 		var pantry := shelter.unload_pantry(cargo)
 		if not pantry.is_empty():
 			lines.append(pantry)
+	shelter_entered.emit(shelter)
 	if shelter_screen:
 		shelter_screen.open(shelter, "\n".join(lines))
 
@@ -319,6 +332,8 @@ func _freeze(on: bool) -> void:
 
 
 func _on_fuel_emptied() -> void:
+	if not empty_tank_ends_run:
+		return
 	if _empty_timer < 0.0:
 		_empty_timer = 0.0
 
@@ -349,6 +364,18 @@ func _on_goal_reached(_by: Rover, goal: GoalZone) -> void:
 			"%.2f km driven, %.1f L left in the tank." % [distance_m / 1000.0, _fuel.litres],
 			"Enter or A to keep driving · R or Start to restart")
 	run_ended.emit(true)
+
+
+## End the run in a loss with an end screen of the caller's own (RunLoop's cold death).
+func lose(detail: String, title: String, hint: String) -> void:
+	if state == State.LOST or state == State.WON:
+		return
+	if state == State.PAUSED or state == State.SHELTER:
+		_freeze(false)
+	state = State.LOST
+	if hud:
+		hud.show_game_over(detail, title, hint)
+	run_ended.emit(false)
 
 
 func _end_run() -> void:
