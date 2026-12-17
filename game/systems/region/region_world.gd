@@ -134,6 +134,19 @@ func build_around(p: Vector2) -> void:
 	_update_sky()
 
 
+## Teleport the rover to a map point (the roof crane setting it down): the origin moves
+## there, the ground and props around it are built now, and every prop's curvature is
+## measured from the new spot.
+func move_rover_to(p: Vector2, h: float) -> void:
+	rover.global_position = map_to_world(p, h)
+	var c := plan.tuning.chunk_size_m
+	var at := rover.global_position
+	_shift(Vector3(snappedf(at.x, c), 0.0, snappedf(at.z, c)))
+	build_around(p)
+	_update_chunks(p)
+	_update_curvature(p)
+
+
 func shelter_node(index: int) -> Shelter:
 	return _shelters.get(index)
 

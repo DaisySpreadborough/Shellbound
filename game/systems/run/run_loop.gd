@@ -286,7 +286,7 @@ func _die() -> void:
 		"" if world.visited_shelters().size() == 1 else "s", kit.salvage_found, rescues,
 		"" if rescues == 1 else "s", plan.seed_text]
 	# Permadeath: the level listens to `died` and makes the next restart a new map.
-	var tw := create_tween()
+	var tw := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw.tween_property(_black, ^"color:a", 0.85, 3.0)
 	tw.tween_callback(func():
 		flow.lose(detail, "Lost to the cold", "R or Start: a new run on a new map. Nothing carries over."))
@@ -297,7 +297,8 @@ func _die() -> void:
 
 ## The rover is high in the claws: black out, set it down in the last shelter, get out.
 func _set_down() -> void:
-	var tw := create_tween()
+	# Keeps running while the shelter tablet pauses the world, or the screen stays black.
+	var tw := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw.tween_property(_black, ^"color:a", 1.0, 1.2)
 	tw.tween_callback(_arrive)
 	tw.tween_interval(0.3)
@@ -306,12 +307,15 @@ func _set_down() -> void:
 
 func _arrive() -> void:
 	var s: Dictionary = plan.shelters[last_shelter]
-	world.build_around(s.pos)
-	var shelter := world.shelter_node(last_shelter)
 	if is_instance_valid(rescue):
 		rescue.release()
 		rescue.queue_free()
 	rescue = null
+	# Move the rover over the shelter before building there: the world sinks props by the
+	# planet's curve as seen from the rover, so a shelter built while the rover was still
+	# kilometres away would sit metres underground.
+	world.move_rover_to(s.pos, s.height + 3.0)
+	var shelter := world.shelter_node(last_shelter)
 	rover.linear_velocity = Vector3.ZERO
 	rover.angular_velocity = Vector3.ZERO
 	if shelter:

@@ -153,9 +153,17 @@ func _check_level() -> void:
 		world.build_around(home)
 		await _frames(2)
 
-	# Drive out of the shelter a little, then throw the flare switch.
-	var start_shelter := world.shelter_node(plan.start_shelter)
-	rover.global_transform = start_shelter.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.0, 60.0))
+	# Run dry a few kilometres out (the planet's curve drops things there by metres), then
+	# throw the flare switch.
+	var home_pos: Vector2 = plan.shelters[plan.start_shelter].pos
+	var far := -1
+	for i in plan.caches.size():
+		var d: float = plan.caches[i].pos.distance_to(home_pos)
+		if d > 2500.0 and d < 6000.0 and (far < 0 or d > plan.caches[far].pos.distance_to(home_pos)):
+			far = i
+	_check(far >= 0, "a spot a few km from the start shelter")
+	var out_at: Vector2 = plan.caches[maxi(far, 0)].pos + Vector2(14.0, 0.0)
+	world.move_rover_to(out_at, plan.height_at(out_at) + 1.5)
 	rover.linear_velocity = Vector3.ZERO
 	rover.input_override = func(): return {accelerate = 0.0, reverse = 0.0, steer = 0.0, handbrake = true}
 	await _seconds(1.0)
@@ -176,12 +184,23 @@ func _check_level() -> void:
 	_check(high > 20.0, "the crane lifts the rover up (%.0f m)" % high)
 	await _seconds(4.0)
 	var set_down_at := world.rover_map()
-	var home_pos: Vector2 = plan.shelters[plan.start_shelter].pos
+	print("  picked up %.1f km from the shelter" % (out_at.distance_to(home_pos) / 1000.0))
 	_check(set_down_at.distance_to(home_pos) < 40.0, "the rover is set down in the last shelter (%.0f m from it)" % set_down_at.distance_to(home_pos))
 	_check(flow.state == GameFlow.State.SHELTER, "...and the driver gets out there")
 	_check(run.phase == RunLoop.Phase.ROAMING and rover.gravity_scale > 0.0, "...with the rover its own again")
 	_check(level.chart.rescues.size() == 1, "the chart marks where the crane came down")
 	_check(not run.fire_flare(), "no flare left to fire")
+	var black: ColorRect = run.get("_black")
+	_check(black.color.a < 0.05, "the screen fades back in at the shelter, while its tablet is up (black %.2f)" % black.color.a)
+	var start_shelter := world.shelter_node(plan.start_shelter)
+	var shelter_y := start_shelter.global_position.y
+	_check(absf(shelter_y - plan.shelters[plan.start_shelter].height) < 0.3, "the shelter stands on the ground, not sunk by the curve (y %.2f, ground %.2f)" % [shelter_y, plan.shelters[plan.start_shelter].height])
+	flow.leave_shelter()
+	await _seconds(2.0)
+	var floor_y := rover.global_position.y
+	_check(absf(floor_y - shelter_y) < 2.0, "the rover sits on the shelter floor and doesn't fall through the map (%.1f m from it)" % (floor_y - shelter_y))
+	flow.enter_shelter(start_shelter)
+	await _frames(5)
 
 	# Run dry, no flare: the cold, the drone's last flight, the end.
 	flow.leave_shelter()
