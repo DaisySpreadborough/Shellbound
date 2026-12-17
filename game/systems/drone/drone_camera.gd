@@ -16,6 +16,9 @@ var flying := false
 ## Seconds of flight left.
 var time_left := 0.0
 
+## The camcorder look over the view while it flies.
+var feed: DroneFeed
+
 var _rover: Rover
 var _fuel: FuelTank
 var _cabin: Camera3D
@@ -32,6 +35,9 @@ func _ready() -> void:
 	assert(_rover != null, "DroneCamera must be a child of a Rover")
 	_fuel = _rover.get_node_or_null(^"FuelTank")
 	_cabin = _rover.get_node_or_null(^"CabinCamera")
+	feed = DroneFeed.new()
+	feed.name = "Feed"
+	add_child(feed)
 
 
 ## Why the drone can't fly now, or "" if it can.
@@ -100,6 +106,35 @@ func _process(delta: float) -> void:
 	back = back.rotated(Vector3.UP, deg_to_rad(_orbit))
 	var focus := _rover.global_position + Vector3.UP * 1.0
 	var target := focus + back * tuning.distance_m * climb + Vector3.UP * (2.3 + (tuning.height_m - 2.3) * climb)
+	target = _keep_clear(focus, target)
 	global_position = global_position.lerp(target, 1.0 - exp(-6.0 * delta))
-	if global_position.distance_to(focus) > 0.5:
-		look_at(focus, Vector3.UP)
+	var aim := focus + Vector3.UP * tuning.aim_above_m * climb
+	var to := aim - global_position
+	if to.length() > 0.5 and Vector2(to.x, to.z).length() > 0.05:
+		look_at(aim, Vector3.UP)
+	_sway()
+
+
+## A small hovering drift and buzz, so it reads as a camera on a drone, not a rail.
+func _sway() -> void:
+	var t := _elapsed
+	var a := deg_to_rad(tuning.sway_deg)
+	rotate_object_local(Vector3.RIGHT, a * (0.6 * sin(t * 0.9) + 0.25 * sin(t * 2.3 + 1.0) + 0.08 * sin(t * 13.0)))
+	rotate_object_local(Vector3.UP, a * (0.5 * sin(t * 0.7 + 2.0) + 0.2 * sin(t * 1.9)))
+	rotate_object_local(Vector3.FORWARD, a * 0.4 * sin(t * 0.5 + 4.0))
+
+
+## Pulls the hover point in toward the rover if a hill or wall is in the way, so the low
+## drone never ends up inside the ground or behind a building.
+func _keep_clear(focus: Vector3, target: Vector3) -> Vector3:
+	var space := get_world_3d().direct_space_state if is_inside_tree() else null
+	if space == null:
+		return target
+	var query := PhysicsRayQueryParameters3D.create(focus, target)
+	query.exclude = [_rover.get_rid()]
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return target
+	var dir := target - focus
+	var reach := maxf(focus.distance_to(hit.position) - tuning.clearance_m, 2.0)
+	return focus + dir.normalized() * minf(reach, dir.length())
