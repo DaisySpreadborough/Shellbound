@@ -101,9 +101,12 @@ func _check_shelter_screen() -> void:
 	_check(condition.chassis == 1.0, "the workshop repairs the rover")
 
 	var tablet := screen.tablet
-	flow.leave_shelter()
+	# Leave the way a gamepad player would: A presses the focused "Back to the rover".
+	var leave := screen.get(&"_leave") as Button
+	leave.grab_focus()
+	await _press_pad_a()
 	await _frames(90)
-	_check(flow.state == GameFlow.State.DRIVING and not paused and not screen.is_open(), "leaving the shelter starts driving")
+	_check(flow.state == GameFlow.State.DRIVING and not paused and not screen.is_open(), "A on the tablet's focused Back to the rover button leaves and starts driving")
 	_check(tablet != null and not tablet.is_live() and not tablet.camera.current, "the tablet goes to standby and the view returns to the rover")
 	_check(hud.visible, "the HUD is back")
 	_check(hud.get_node("%Goal").text.begins_with("Shelter 12"), "the HUD points at the next shelter (%s)" % hud.get_node("%Goal").text)
@@ -406,6 +409,18 @@ func _press(action: StringName) -> void:
 	up.pressed = false
 	Input.parse_input_event(up)
 	Input.flush_buffered_events()
+
+
+## A real gamepad A press and release, as an Xbox controller sends it.
+func _press_pad_a() -> void:
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new()
+		e.device = 0
+		e.button_index = JOY_BUTTON_A
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		await process_frame
 
 
 func _check(ok: bool, what: String) -> void:

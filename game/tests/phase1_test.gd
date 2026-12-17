@@ -78,6 +78,12 @@ func _run() -> void:
 	await process_frame
 	_check(not paused and not hud.get_node("%Pause").visible, "pressing it again resumes")
 	_check(wheels == null or not wheels.suspended, "racing wheel is live again after resuming")
+	# A on an Xbox pad presses the focused menu item, like a click.
+	_press(&"pause")
+	await process_frame
+	_check(paused and hud.get_node("%Resume").has_focus(), "Resume has focus when the pause menu opens")
+	await _press_pad_a()
+	_check(not paused and not hud.get_node("%Pause").visible, "A on a gamepad presses Resume")
 
 	# Low fuel prompt.
 	fuel.spend(fuel.litres - fuel.tuning.capacity_l * fuel.tuning.low_fraction + 0.1)
@@ -100,8 +106,7 @@ func _run() -> void:
 	_check(flow.state == GameFlow.State.WON, "reaching the beacon wins the run")
 	_check(hud.get_node("%GameOver").visible and hud.get_node("%Title").text == "Beacon reached", "win screen shows")
 	_check(paused, "the game pauses on the win screen")
-	_press(&"ui_accept")
-	await process_frame
+	await _press_pad_a()
 	_check(flow.state == GameFlow.State.DRIVING and not paused, "Enter or A keeps driving after a win")
 	_check(not hud.get_node("%GameOver").visible, "win screen closes")
 
@@ -175,6 +180,18 @@ func _press(action: StringName) -> void:
 	e.pressed = true
 	Input.parse_input_event(e)
 	Input.flush_buffered_events()
+
+
+## A real gamepad A press and release, as an Xbox controller sends it.
+func _press_pad_a() -> void:
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new()
+		e.device = 0
+		e.button_index = JOY_BUTTON_A
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		await process_frame
 
 
 func _check(ok: bool, what: String) -> void:
